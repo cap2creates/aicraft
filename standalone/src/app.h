@@ -134,7 +134,7 @@ private:
         float green,
         float blue,
         float alpha) const;
-    void draw_tiled_background(const GlTexture& texture, int scroll_offset) const;
+    void draw_tiled_background(const GlTexture& texture, int width, int height, int scroll_offset) const;
     void draw_solid_quad(float x, float y, float width, float height, float red, float green, float blue, float alpha) const;
     void draw_outline(float x, float y, float width, float height, float red, float green, float blue, float alpha) const;
     void draw_button(const UiButton& button) const;

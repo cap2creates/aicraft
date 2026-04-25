@@ -37,6 +37,11 @@ constexpr int kButtonMultiplayer = 7;
 constexpr int kButtonMods = 8;
 constexpr int kButtonOptions = 9;
 constexpr int kButtonRenameWorld = 10;
+constexpr int kButtonOptionsDone = 11;
+constexpr int kButtonOptionGuiScale = 12;
+constexpr int kButtonOptionInvertMouse = 13;
+constexpr int kButtonOptionSensitivity = 14;
+constexpr int kButtonOptionFov = 15;
 constexpr int kButtonWorldRowBase = 1000;
 
 struct CameraState {
@@ -49,6 +54,14 @@ struct CameraState {
     float forward_x = 0.0f;
     float forward_y = 0.0f;
     float forward_z = -1.0f;
+};
+
+struct ScaledResolutionState {
+    int scaled_width = 0;
+    int scaled_height = 0;
+    int scale_factor = 1;
+    double scaled_width_double = 0.0;
+    double scaled_height_double = 0.0;
 };
 
 struct AxisAlignedBox {
@@ -165,6 +178,29 @@ std::wstring widen(const std::string& text) {
     return std::wstring(text.begin(), text.end());
 }
 
+ScaledResolutionState make_scaled_resolution(const RuntimeConfig& config, int width, int height) {
+    ScaledResolutionState scaled;
+    scaled.scaled_width = std::max(width, 1);
+    scaled.scaled_height = std::max(height, 1);
+    scaled.scale_factor = 1;
+
+    int gui_scale = config.gui_scale;
+    if (gui_scale == 0) {
+        gui_scale = 1000;
+    }
+
+    while (scaled.scale_factor < gui_scale && scaled.scaled_width / (scaled.scale_factor + 1) >= 320 &&
+           scaled.scaled_height / (scaled.scale_factor + 1) >= 240) {
+        ++scaled.scale_factor;
+    }
+
+    scaled.scaled_width_double = static_cast<double>(scaled.scaled_width) / static_cast<double>(scaled.scale_factor);
+    scaled.scaled_height_double = static_cast<double>(scaled.scaled_height) / static_cast<double>(scaled.scale_factor);
+    scaled.scaled_width = static_cast<int>(std::ceil(scaled.scaled_width_double));
+    scaled.scaled_height = static_cast<int>(std::ceil(scaled.scaled_height_double));
+    return scaled;
+}
+
 void set_ortho_projection(int width, int height) {
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
@@ -173,17 +209,73 @@ void set_ortho_projection(int width, int height) {
     glLoadIdentity();
 }
 
-void set_perspective_projection(int width, int height) {
+void set_perspective_projection(int width, int height, double fov_degrees) {
     const double aspect = height > 0 ? static_cast<double>(width) / static_cast<double>(height) : 1.0;
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    gluPerspective(70.0, aspect, 0.1, 512.0);
+    gluPerspective(fov_degrees, aspect, 0.05, 512.0);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 }
 
 bool point_in_rect(const RECT& rect, int x, int y) {
     return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+
+POINT scaled_mouse_position(
+    const RuntimeConfig& config,
+    int client_width,
+    int client_height,
+    int mouse_x,
+    int mouse_y) {
+    const ScaledResolutionState scaled = make_scaled_resolution(config, client_width, client_height);
+    const int safe_width = std::max(client_width, 1);
+    const int safe_height = std::max(client_height, 1);
+
+    POINT point{};
+    point.x = mouse_x * scaled.scaled_width / safe_width;
+    point.y = mouse_y * scaled.scaled_height / safe_height;
+    point.x = std::clamp(point.x, 0, std::max(scaled.scaled_width - 1, 0));
+    point.y = std::clamp(point.y, 0, std::max(scaled.scaled_height - 1, 0));
+    return point;
+}
+
+const char* gui_scale_label(int gui_scale) {
+    switch (gui_scale) {
+    case 0:
+        return "Auto";
+    case 1:
+        return "Small";
+    case 2:
+        return "Normal";
+    case 3:
+        return "Large";
+    default:
+        return "Auto";
+    }
+}
+
+std::string invert_mouse_label(bool invert_mouse) {
+    return std::string("Invert Mouse: ") + (invert_mouse ? "ON" : "OFF");
+}
+
+std::string sensitivity_label(float sensitivity) {
+    if (sensitivity <= 0.0f) {
+        return "Sensitivity: Min";
+    }
+    if (sensitivity >= 1.0f) {
+        return "Sensitivity: Max";
+    }
+
+    return "Sensitivity: " + std::to_string(static_cast<int>(std::round(sensitivity * 200.0f))) + "%";
+}
+
+std::string gui_scale_display_label(int gui_scale) {
+    return std::string("GUI Scale: ") + gui_scale_label(gui_scale);
+}
+
+std::string fov_label(float fov_degrees) {
+    return "FOV: " + std::to_string(static_cast<int>(std::round(fov_degrees)));
 }
 
 CameraState make_camera_state(App::ScreenState screen_state, int ticks_ran) {
@@ -211,27 +303,9 @@ CameraState make_camera_state(App::ScreenState screen_state, int ticks_ran) {
 }
 
 bool chunk_visible(const App::ChunkRenderList& chunk, const CameraState& camera) {
-    const float dx = chunk.center_x - camera.x;
-    const float dy = chunk.center_y - camera.y;
-    const float dz = chunk.center_z - camera.z;
-    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (distance <= 0.0001f) {
-        return true;
-    }
-
-    const float inv_distance = 1.0f / distance;
-    const float direction_x = dx * inv_distance;
-    const float direction_y = dy * inv_distance;
-    const float direction_z = dz * inv_distance;
-    const float facing =
-        direction_x * camera.forward_x + direction_y * camera.forward_y + direction_z * camera.forward_z;
-    const float angular_slack = std::min(0.6f, chunk.radius * inv_distance);
-    const float generous_frustum_threshold = std::cos(65.0f * static_cast<float>(std::numbers::pi) / 180.0f);
-
-    if (facing < -angular_slack) {
-        return false;
-    }
-    return facing >= generous_frustum_threshold - angular_slack;
+    static_cast<void>(chunk);
+    static_cast<void>(camera);
+    return true;
 }
 
 float distance_to_chunk(const App::ChunkRenderList& chunk, const CameraState& camera) {
@@ -697,7 +771,7 @@ bool App::initialize_gl() {
     glAlphaFunc(GL_GREATER, 0.1f);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glFrontFace(GL_CW);
+    glFrontFace(GL_CCW);
     return true;
 }
 
@@ -1100,7 +1174,10 @@ void App::render(float partial_ticks) {
 
 void App::render_world(float partial_ticks) {
     glViewport(0, 0, client_width_, client_height_);
-    set_perspective_projection(std::max(client_width_, 1), std::max(client_height_, 1));
+    set_perspective_projection(
+        std::max(client_width_, 1),
+        std::max(client_height_, 1),
+        static_cast<double>(config_.fov_degrees));
     glClearColor(0.55f, 0.74f, 0.98f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -1187,7 +1264,6 @@ void App::render_world(float partial_ticks) {
 
     glEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
-    glDisable(GL_CULL_FACE);
     for (const auto& entry : translucent_chunks) {
         const ChunkRenderList& chunk = chunk_render_lists_[entry.second];
         if (use_vertex_buffers_) {

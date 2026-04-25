@@ -776,6 +776,28 @@ void unpack_rgb(std::uint32_t color, float& red, float& green, float& blue) {
     blue = static_cast<float>(color & 255U) / 255.0f;
 }
 
+void block_tint(
+    std::uint8_t block_id,
+    BlockFace face,
+    float temperature,
+    float humidity,
+    float& red,
+    float& green,
+    float& blue) {
+    red = 1.0f;
+    green = 1.0f;
+    blue = 1.0f;
+
+    if (block_id == 2U && face != BlockFace::Down) {
+        unpack_rgb(grass_color(temperature, humidity), red, green, blue);
+        return;
+    }
+
+    if (block_id == 18U) {
+        unpack_rgb(foliage_color(temperature, humidity), red, green, blue);
+    }
+}
+
 constexpr std::array<int, 6> kFaceOffsetX{0, 0, 0, 0, -1, 1};
 constexpr std::array<int, 6> kFaceOffsetY{-1, 1, 0, 0, 0, 0};
 constexpr std::array<int, 6> kFaceOffsetZ{0, 0, -1, 1, 0, 0};
@@ -1428,6 +1450,12 @@ void DemoWorld::rebuild() {
                 chunk_z * kChunkDepth,
                 kChunkWidth,
                 kChunkDepth);
+            for (std::size_t index = 0; index < chunk.temperature_map.size(); ++index) {
+                chunk.temperature_map[index] =
+                    index < temperatures.size() ? static_cast<float>(temperatures[index]) : 0.5f;
+                chunk.humidity_map[index] =
+                    index < humidity.size() ? static_cast<float>(humidity[index]) : 0.5f;
+            }
 
             JavaRandom chunk_random(static_cast<std::int64_t>(chunk_x) * 341873128712LL + static_cast<std::int64_t>(chunk_z) * 132897987541LL);
             generate_chunk_terrain(
@@ -1592,6 +1620,9 @@ std::vector<ChunkMesh> build_chunk_meshes(
 
         for (int local_x = 0; local_x < kChunkWidth; ++local_x) {
             for (int local_z = 0; local_z < kChunkDepth; ++local_z) {
+                const std::size_t climate_index = static_cast<std::size_t>((local_z << 4) | local_x);
+                const float temperature = chunk.temperature_map[climate_index];
+                const float humidity = chunk.humidity_map[climate_index];
                 for (int y = 0; y < kChunkHeight; ++y) {
                     const std::uint8_t block_id = chunk.get_block_id(local_x, y, local_z);
                     if (!block_registry.has_geometry(block_id)) {
@@ -1616,7 +1647,11 @@ std::vector<ChunkMesh> build_chunk_meshes(
 
                         const int texture_index =
                             block_registry.texture_index_for_face(block_id, face, 0, fancy_graphics, snow_above);
-                        append_face(target_vertices, world_x, y, world_z, face, texture_index);
+                        float tint_red = 1.0f;
+                        float tint_green = 1.0f;
+                        float tint_blue = 1.0f;
+                        block_tint(block_id, face, temperature, humidity, tint_red, tint_green, tint_blue);
+                        append_face(target_vertices, world_x, y, world_z, face, texture_index, tint_red, tint_green, tint_blue);
                         if (block_registry.is_translucent_pass(block_id)) {
                             ++mesh.translucent_quad_count;
                         } else {

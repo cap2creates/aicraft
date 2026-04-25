@@ -118,7 +118,7 @@ bool BitmapFont::load(
             last_filled_column = 2;
         }
 
-        glyph_widths_[static_cast<std::size_t>(glyph)] = std::clamp(last_filled_column + 2, 2, 8);
+        glyph_widths_[static_cast<std::size_t>(glyph)] = std::max(last_filled_column + 2, 0);
     }
 
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -168,6 +168,9 @@ int BitmapFont::string_width(std::string_view text) const {
             continue;
         }
         const int glyph_index = glyph_index_for_character(character);
+        if (glyph_index < 0) {
+            continue;
+        }
         current_line_width += glyph_widths_[static_cast<std::size_t>(glyph_index)];
     }
     return std::max(width, current_line_width);
@@ -187,17 +190,17 @@ void BitmapFont::draw_text_with_shadow(std::string_view text, float x, float y, 
 }
 
 int BitmapFont::glyph_index_for_character(char character) const {
-    const std::size_t found = allowed_characters_.find(character);
+    const unsigned char code = static_cast<unsigned char>(character);
+    if (code >= 32U && code < 127U) {
+        return static_cast<int>(code);
+    }
+
+    const std::size_t found = allowed_characters_.find(static_cast<char>(code));
     if (found != std::string::npos) {
         return static_cast<int>(found) + 32;
     }
 
-    const std::size_t question_mark = allowed_characters_.find('?');
-    if (question_mark != std::string::npos) {
-        return static_cast<int>(question_mark) + 32;
-    }
-
-    return 32;
+    return -1;
 }
 
 void BitmapFont::draw_text_internal(std::string_view text, float x, float y, unsigned int rgba) const {
@@ -219,6 +222,9 @@ void BitmapFont::draw_text_internal(std::string_view text, float x, float y, uns
         }
 
         const int glyph_index = glyph_index_for_character(character);
+        if (glyph_index < 0) {
+            continue;
+        }
         const int glyph_column = glyph_index % 16;
         const int glyph_row = glyph_index / 16;
         const float u0 = static_cast<float>(glyph_column * 8) / 128.0f;

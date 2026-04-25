@@ -68,10 +68,30 @@ std::optional<std::string> extract_raw_value(std::string_view json, std::string_
         while (end_pos < json.size() && std::isalpha(static_cast<unsigned char>(json[end_pos])) != 0) {
             ++end_pos;
         }
-    } else if (first == '-' || std::isdigit(static_cast<unsigned char>(first)) != 0) {
+    } else if (first == '-' || first == '+' || std::isdigit(static_cast<unsigned char>(first)) != 0) {
+        bool seen_decimal = false;
+        bool seen_exponent = false;
         ++end_pos;
-        while (end_pos < json.size() && std::isdigit(static_cast<unsigned char>(json[end_pos])) != 0) {
-            ++end_pos;
+        while (end_pos < json.size()) {
+            const char current = json[end_pos];
+            if (std::isdigit(static_cast<unsigned char>(current)) != 0) {
+                ++end_pos;
+                continue;
+            }
+            if (current == '.' && !seen_decimal && !seen_exponent) {
+                seen_decimal = true;
+                ++end_pos;
+                continue;
+            }
+            if ((current == 'e' || current == 'E') && !seen_exponent) {
+                seen_exponent = true;
+                ++end_pos;
+                if (end_pos < json.size() && (json[end_pos] == '+' || json[end_pos] == '-')) {
+                    ++end_pos;
+                }
+                continue;
+            }
+            break;
         }
     } else {
         return std::nullopt;
