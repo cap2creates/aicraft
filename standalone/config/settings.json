@@ -1,0 +1,15 @@
+{
+  "window_width": 1280,
+  "window_height": 720,
+  "fullscreen": false,
+  "vsync": false,
+  "fps_cap": 0,
+  "gui_scale": 0,
+  "mouse_sensitivity": 0.5,
+  "invert_mouse": false,
+  "fov_degrees": 70.0,
+  "render_distance_chunks": 8,
+  "fancy_graphics": true,
+  "ambient_occlusion": true,
+  "world_seed": 173
+}
