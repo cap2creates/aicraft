@@ -18,9 +18,12 @@ std::string serialize_config(const RuntimeConfig& config) {
            << "  \"fullscreen\": " << (config.fullscreen ? "true" : "false") << ",\n"
            << "  \"vsync\": " << (config.vsync ? "true" : "false") << ",\n"
            << "  \"fps_cap\": " << config.fps_cap << ",\n"
+           << "  \"music_volume\": " << config.music_volume << ",\n"
+           << "  \"sound_volume\": " << config.sound_volume << ",\n"
            << "  \"gui_scale\": " << config.gui_scale << ",\n"
            << "  \"mouse_sensitivity\": " << config.mouse_sensitivity << ",\n"
            << "  \"invert_mouse\": " << (config.invert_mouse ? "true" : "false") << ",\n"
+           << "  \"difficulty\": " << config.difficulty << ",\n"
            << "  \"fov_degrees\": " << config.fov_degrees << ",\n"
            << "  \"render_distance_chunks\": " << config.render_distance_chunks << ",\n"
            << "  \"fancy_graphics\": " << (config.fancy_graphics ? "true" : "false") << ",\n"
@@ -153,6 +156,18 @@ void clamp_config(RuntimeConfig& config) {
     if (config.fps_cap < 0) {
         config.fps_cap = 0;
     }
+    if (config.music_volume < 0.0f) {
+        config.music_volume = 0.0f;
+    }
+    if (config.music_volume > 1.0f) {
+        config.music_volume = 1.0f;
+    }
+    if (config.sound_volume < 0.0f) {
+        config.sound_volume = 0.0f;
+    }
+    if (config.sound_volume > 1.0f) {
+        config.sound_volume = 1.0f;
+    }
     if (config.gui_scale < 0) {
         config.gui_scale = 0;
     }
@@ -164,6 +179,12 @@ void clamp_config(RuntimeConfig& config) {
     }
     if (config.mouse_sensitivity > 1.0f) {
         config.mouse_sensitivity = 1.0f;
+    }
+    if (config.difficulty < 0) {
+        config.difficulty = 0;
+    }
+    if (config.difficulty > 3) {
+        config.difficulty = 3;
     }
     if (config.fov_degrees < 30.0f) {
         config.fov_degrees = 30.0f;
@@ -259,9 +280,12 @@ bool load_or_create_config(
     load_bool("fullscreen", config.fullscreen);
     load_bool("vsync", config.vsync);
     load_int("fps_cap", config.fps_cap);
+    load_float("music_volume", config.music_volume);
+    load_float("sound_volume", config.sound_volume);
     load_int("gui_scale", config.gui_scale);
     load_float("mouse_sensitivity", config.mouse_sensitivity);
     load_bool("invert_mouse", config.invert_mouse);
+    load_int("difficulty", config.difficulty);
     load_float("fov_degrees", config.fov_degrees);
     load_int("render_distance_chunks", config.render_distance_chunks);
     load_bool("fancy_graphics", config.fancy_graphics);

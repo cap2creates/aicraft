@@ -76,11 +76,18 @@ private:
     };
 
     struct UiButton {
+        enum class Kind {
+            Button,
+            Slider
+        };
+
         int id = 0;
         RECT rect{};
         std::string label;
         bool enabled = true;
         bool selected = false;
+        Kind kind = Kind::Button;
+        float slider_value = 0.0f;
     };
 
     int run_headless_smoke_test();
@@ -108,6 +115,10 @@ private:
     void rebuild_ui();
     void handle_pending_input();
     void handle_button(int button_id);
+    bool handle_slider_press(const POINT& scaled_mouse);
+    void update_active_slider(const POINT& scaled_mouse);
+    void update_slider_value(int button_id, int mouse_x);
+    void close_options_menu();
     void select_world(int index);
     void initialize_player_spawn();
     void set_mouse_capture(bool enabled);
@@ -172,6 +183,7 @@ private:
     bool key_sneak_ = false;
     bool mouse_captured_ = false;
     bool ignore_mouse_move_ = false;
+    int active_slider_id_ = 0;
 
     ScreenState screen_state_ = ScreenState::MainMenu;
     std::vector<UiButton> ui_buttons_;

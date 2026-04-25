@@ -12,9 +12,12 @@ struct RuntimeConfig {
     bool fullscreen = false;
     bool vsync = false;
     int fps_cap = 0;
+    float music_volume = 1.0f;
+    float sound_volume = 1.0f;
     int gui_scale = 0;
     float mouse_sensitivity = 0.5f;
     bool invert_mouse = false;
+    int difficulty = 2;
     float fov_degrees = 70.0f;
     int render_distance_chunks = 8;
     bool fancy_graphics = true;

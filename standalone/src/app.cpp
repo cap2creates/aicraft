@@ -38,10 +38,11 @@ constexpr int kButtonMods = 8;
 constexpr int kButtonOptions = 9;
 constexpr int kButtonRenameWorld = 10;
 constexpr int kButtonOptionsDone = 11;
-constexpr int kButtonOptionGuiScale = 12;
-constexpr int kButtonOptionInvertMouse = 13;
-constexpr int kButtonOptionSensitivity = 14;
-constexpr int kButtonOptionFov = 15;
+constexpr int kButtonOptionMusic = 12;
+constexpr int kButtonOptionSound = 13;
+constexpr int kButtonOptionInvertMouse = 14;
+constexpr int kButtonOptionSensitivity = 15;
+constexpr int kButtonOptionDifficulty = 16;
 constexpr int kButtonWorldRowBase = 1000;
 
 struct CameraState {
@@ -235,24 +236,24 @@ POINT scaled_mouse_position(
     POINT point{};
     point.x = mouse_x * scaled.scaled_width / safe_width;
     point.y = mouse_y * scaled.scaled_height / safe_height;
-    point.x = std::clamp(point.x, 0, std::max(scaled.scaled_width - 1, 0));
-    point.y = std::clamp(point.y, 0, std::max(scaled.scaled_height - 1, 0));
+    point.x = std::clamp<LONG>(point.x, 0, static_cast<LONG>(std::max(scaled.scaled_width - 1, 0)));
+    point.y = std::clamp<LONG>(point.y, 0, static_cast<LONG>(std::max(scaled.scaled_height - 1, 0)));
     return point;
 }
 
-const char* gui_scale_label(int gui_scale) {
-    switch (gui_scale) {
-    case 0:
-        return "Auto";
-    case 1:
-        return "Small";
-    case 2:
-        return "Normal";
-    case 3:
-        return "Large";
-    default:
-        return "Auto";
+std::string percent_or_off_label(const char* label, float value) {
+    if (value <= 0.0f) {
+        return std::string(label) + ": OFF";
     }
+    return std::string(label) + ": " + std::to_string(static_cast<int>(std::round(value * 100.0f))) + "%";
+}
+
+std::string music_label(float volume) {
+    return percent_or_off_label("Music", volume);
+}
+
+std::string sound_label(float volume) {
+    return percent_or_off_label("Sound", volume);
 }
 
 std::string invert_mouse_label(bool invert_mouse) {
@@ -270,12 +271,10 @@ std::string sensitivity_label(float sensitivity) {
     return "Sensitivity: " + std::to_string(static_cast<int>(std::round(sensitivity * 200.0f))) + "%";
 }
 
-std::string gui_scale_display_label(int gui_scale) {
-    return std::string("GUI Scale: ") + gui_scale_label(gui_scale);
-}
-
-std::string fov_label(float fov_degrees) {
-    return "FOV: " + std::to_string(static_cast<int>(std::round(fov_degrees)));
+std::string difficulty_label(int difficulty) {
+    static constexpr const char* kDifficulties[] = {"Peaceful", "Easy", "Normal", "Hard"};
+    const int clamped = std::clamp(difficulty, 0, 3);
+    return std::string("Difficulty: ") + kDifficulties[clamped];
 }
 
 CameraState make_camera_state(App::ScreenState screen_state, int ticks_ran) {
@@ -1287,8 +1286,9 @@ void App::render_world(float partial_ticks) {
 }
 
 void App::render_ui() {
+    const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
     glViewport(0, 0, client_width_, client_height_);
-    set_ortho_projection(std::max(client_width_, 1), std::max(client_height_, 1));
+    set_ortho_projection(scaled.scaled_width, scaled.scaled_height);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
@@ -1301,6 +1301,9 @@ void App::render_ui() {
     case ScreenState::WorldSelect:
         render_world_select();
         break;
+    case ScreenState::Options:
+        render_options_menu();
+        break;
     case ScreenState::WorldView:
         render_world_view_hud();
         break;
@@ -1311,11 +1314,12 @@ void App::render_ui() {
 }
 
 void App::render_main_menu() {
-    draw_tiled_background(gui_background_texture_, 0);
+    const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
+    draw_tiled_background(gui_background_texture_, scaled.scaled_width, scaled.scaled_height, 0);
 
     if (title_texture_.id != 0) {
         const int logo_anchor_width = 274;
-        const float logo_x = static_cast<float>(client_width_ / 2 - logo_anchor_width / 2);
+        const float logo_x = static_cast<float>(scaled.scaled_width / 2 - logo_anchor_width / 2);
         const float logo_y = 30.0f;
         draw_textured_subrect(title_texture_, logo_x, logo_y, 155.0f, 44.0f, 0.0f, 0.0f, 155.0f, 44.0f, 1.0f, 1.0f, 1.0f, 1.0f);
         draw_textured_subrect(title_texture_, logo_x + 155.0f, logo_y, 155.0f, 44.0f, 0.0f, 45.0f, 155.0f, 44.0f, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -1324,7 +1328,7 @@ void App::render_main_menu() {
     const double splash_phase = static_cast<double>(GetTickCount64() % 1000ULL) / 1000.0 * std::numbers::pi * 2.0;
     float splash_scale = 1.8f - std::abs(std::sin(static_cast<float>(splash_phase)) * 0.1f);
     splash_scale = splash_scale * 100.0f / static_cast<float>(bitmap_font_.string_width(splash_text_) + 32);
-    const float splash_x = static_cast<float>(client_width_ / 2 + 90);
+    const float splash_x = static_cast<float>(scaled.scaled_width / 2 + 90);
     const float splash_y = 70.0f;
     glPushMatrix();
     glTranslatef(splash_x, splash_y, 0.0f);
@@ -1340,17 +1344,18 @@ void App::render_main_menu() {
 
     bitmap_font_.draw_text("Minecraft Beta 1.7.3", 2.0f, 2.0f, 0x505050FFU);
     const std::string footer = "Copyright Mojang AB. Do not distribute.";
-    const float footer_x = static_cast<float>(client_width_ - bitmap_font_.string_width(footer) - 2);
-    bitmap_font_.draw_text(footer, footer_x, static_cast<float>(client_height_ - 10), 0xFFFFFFFFU);
+    const float footer_x = static_cast<float>(scaled.scaled_width - bitmap_font_.string_width(footer) - 2);
+    bitmap_font_.draw_text(footer, footer_x, static_cast<float>(scaled.scaled_height - 10), 0xFFFFFFFFU);
 }
 
 void App::render_world_select() {
-    draw_tiled_background(gui_background_texture_, 0);
+    const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
+    draw_tiled_background(gui_background_texture_, scaled.scaled_width, scaled.scaled_height, 0);
 
     const std::string title = "Select world";
     bitmap_font_.draw_text_with_shadow(
         title,
-        static_cast<float>((client_width_ - bitmap_font_.string_width(title)) / 2),
+        static_cast<float>((scaled.scaled_width - bitmap_font_.string_width(title)) / 2),
         20.0f,
         0xFFFFFFFFU);
 
@@ -1358,7 +1363,7 @@ void App::render_world_select() {
         const std::string empty_text = "No worlds available.";
         bitmap_font_.draw_text_with_shadow(
             empty_text,
-            static_cast<float>((client_width_ - bitmap_font_.string_width(empty_text)) / 2),
+            static_cast<float>((scaled.scaled_width - bitmap_font_.string_width(empty_text)) / 2),
             84.0f,
             0xFFC8C8C8U);
     }
@@ -1385,9 +1390,26 @@ void App::render_world_select() {
     }
 }
 
+void App::render_options_menu() {
+    const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
+    draw_tiled_background(gui_background_texture_, scaled.scaled_width, scaled.scaled_height, 0);
+
+    const std::string title = "Options";
+    bitmap_font_.draw_text_with_shadow(
+        title,
+        static_cast<float>((scaled.scaled_width - bitmap_font_.string_width(title)) / 2),
+        20.0f,
+        0xFFFFFFFFU);
+
+    for (const UiButton& button : ui_buttons_) {
+        draw_button(button);
+    }
+}
+
 void App::render_world_view_hud() {
-    const int center_x = client_width_ / 2;
-    const int bottom_y = client_height_ - 22;
+    const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
+    const int center_x = scaled.scaled_width / 2;
+    const int bottom_y = scaled.scaled_height - 22;
     draw_textured_subrect(
         gui_texture_,
         static_cast<float>(center_x - 91),
@@ -1419,7 +1441,7 @@ void App::render_world_view_hud() {
     draw_textured_subrect(
         icons_texture_,
         static_cast<float>(center_x - 7),
-        static_cast<float>(client_height_ / 2 - 7),
+        static_cast<float>(scaled.scaled_height / 2 - 7),
         16.0f,
         16.0f,
         0.0f,
@@ -1433,7 +1455,7 @@ void App::render_world_view_hud() {
 
     for (int heart_index = 0; heart_index < 10; ++heart_index) {
         const float heart_x = static_cast<float>(center_x - 91 + heart_index * 8);
-        const float heart_y = static_cast<float>(client_height_ - 32);
+        const float heart_y = static_cast<float>(scaled.scaled_height - 32);
         draw_textured_subrect(
             icons_texture_,
             heart_x,
@@ -1493,45 +1515,56 @@ void App::render_world_view_hud() {
 
 void App::rebuild_ui() {
     ui_buttons_.clear();
+    const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
 
     if (screen_state_ == ScreenState::MainMenu) {
-        const int center_x = client_width_ / 2;
-        const int start_y = client_height_ / 4 + 48;
+        const int center_x = scaled.scaled_width / 2;
+        const int start_y = scaled.scaled_height / 4 + 48;
         ui_buttons_.push_back(UiButton{
             kButtonSingleplayer,
             RECT{center_x - 100, start_y, center_x + 100, start_y + 20},
             "Singleplayer",
             true,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
         ui_buttons_.push_back(UiButton{
             kButtonMultiplayer,
             RECT{center_x - 100, start_y + 24, center_x + 100, start_y + 44},
             "Multiplayer",
             false,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
         ui_buttons_.push_back(UiButton{
             kButtonMods,
             RECT{center_x - 100, start_y + 48, center_x + 100, start_y + 68},
             "Mods",
             false,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
         ui_buttons_.push_back(UiButton{
             kButtonOptions,
             RECT{center_x - 100, start_y + 84, center_x - 2, start_y + 104},
             "Options...",
+            true,
             false,
-            false});
+            UiButton::Kind::Button,
+            0.0f});
         ui_buttons_.push_back(UiButton{
             kButtonQuit,
             RECT{center_x + 2, start_y + 84, center_x + 100, start_y + 104},
             "Quit Game",
             true,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
         return;
     }
 
     if (screen_state_ == ScreenState::WorldSelect) {
-        const int list_left = client_width_ / 2 - 110;
+        const int list_left = scaled.scaled_width / 2 - 110;
         int row_y = 36;
         for (std::size_t index = 0; index < world_library_.size() && index < 5; ++index) {
             ui_buttons_.push_back(UiButton{
@@ -1539,43 +1572,170 @@ void App::rebuild_ui() {
                 RECT{list_left, row_y, list_left + 220, row_y + 36},
                 world_library_[index].display_name,
                 true,
-                selected_world_index_ == static_cast<int>(index)});
+                selected_world_index_ == static_cast<int>(index),
+                UiButton::Kind::Button,
+                0.0f});
             row_y += 36;
         }
 
-        const int bottom_y = client_height_ - 52;
+        const int bottom_y = scaled.scaled_height - 52;
         const bool has_selection = selected_world_index_ >= 0 && selected_world_index_ < static_cast<int>(world_library_.size());
         ui_buttons_.push_back(UiButton{
             kButtonPlaySelected,
-            RECT{client_width_ / 2 - 154, bottom_y, client_width_ / 2 - 4, bottom_y + 20},
+            RECT{scaled.scaled_width / 2 - 154, bottom_y, scaled.scaled_width / 2 - 4, bottom_y + 20},
             "Select World",
             has_selection,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
         ui_buttons_.push_back(UiButton{
             kButtonRenameWorld,
-            RECT{client_width_ / 2 - 154, bottom_y + 24, client_width_ / 2 - 84, bottom_y + 44},
+            RECT{scaled.scaled_width / 2 - 154, bottom_y + 24, scaled.scaled_width / 2 - 84, bottom_y + 44},
             "Rename",
             false,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
         ui_buttons_.push_back(UiButton{
             kButtonDeleteWorld,
-            RECT{client_width_ / 2 - 74, bottom_y + 24, client_width_ / 2 - 4, bottom_y + 44},
+            RECT{scaled.scaled_width / 2 - 74, bottom_y + 24, scaled.scaled_width / 2 - 4, bottom_y + 44},
             "Delete",
             has_selection,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
         ui_buttons_.push_back(UiButton{
             kButtonCreateWorld,
-            RECT{client_width_ / 2 + 4, bottom_y, client_width_ / 2 + 154, bottom_y + 20},
+            RECT{scaled.scaled_width / 2 + 4, bottom_y, scaled.scaled_width / 2 + 154, bottom_y + 20},
             "Create New World",
             true,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
         ui_buttons_.push_back(UiButton{
             kButtonBackToMenu,
-            RECT{client_width_ / 2 + 4, bottom_y + 24, client_width_ / 2 + 154, bottom_y + 44},
+            RECT{scaled.scaled_width / 2 + 4, bottom_y + 24, scaled.scaled_width / 2 + 154, bottom_y + 44},
             "Cancel",
             true,
-            false});
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        return;
     }
+
+    if (screen_state_ == ScreenState::Options) {
+        const int left_x = scaled.scaled_width / 2 - 155;
+        const int right_x = left_x + 160;
+        const int top_y = scaled.scaled_height / 6;
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionMusic,
+            RECT{left_x, top_y, left_x + 150, top_y + 20},
+            music_label(config_.music_volume),
+            true,
+            false,
+            UiButton::Kind::Slider,
+            config_.music_volume});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionSound,
+            RECT{right_x, top_y, right_x + 150, top_y + 20},
+            sound_label(config_.sound_volume),
+            true,
+            false,
+            UiButton::Kind::Slider,
+            config_.sound_volume});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionInvertMouse,
+            RECT{left_x, top_y + 24, left_x + 150, top_y + 44},
+            invert_mouse_label(config_.invert_mouse),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionSensitivity,
+            RECT{right_x, top_y + 24, right_x + 150, top_y + 44},
+            sensitivity_label(config_.mouse_sensitivity),
+            true,
+            false,
+            UiButton::Kind::Slider,
+            config_.mouse_sensitivity});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionDifficulty,
+            RECT{left_x, top_y + 48, left_x + 150, top_y + 68},
+            difficulty_label(config_.difficulty),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionsDone,
+            RECT{scaled.scaled_width / 2 - 100, top_y + 168, scaled.scaled_width / 2 + 100, top_y + 188},
+            "Done",
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+    }
+}
+
+bool App::handle_slider_press(const POINT& scaled_mouse) {
+    for (const UiButton& button : ui_buttons_) {
+        if (button.kind == UiButton::Kind::Slider && button.enabled && point_in_rect(button.rect, scaled_mouse.x, scaled_mouse.y)) {
+            active_slider_id_ = button.id;
+            update_slider_value(button.id, scaled_mouse.x);
+            return true;
+        }
+    }
+    return false;
+}
+
+void App::update_active_slider(const POINT& scaled_mouse) {
+    if (active_slider_id_ != 0) {
+        update_slider_value(active_slider_id_, scaled_mouse.x);
+    }
+}
+
+void App::update_slider_value(int button_id, int mouse_x) {
+    const auto found = std::find_if(
+        ui_buttons_.begin(),
+        ui_buttons_.end(),
+        [button_id](const UiButton& button) {
+            return button.id == button_id;
+        });
+    if (found == ui_buttons_.end()) {
+        return;
+    }
+
+    const int width = found->rect.right - found->rect.left;
+    if (width <= 8) {
+        return;
+    }
+
+    float slider_value = static_cast<float>(mouse_x - (found->rect.left + 4)) / static_cast<float>(width - 8);
+    slider_value = std::clamp(slider_value, 0.0f, 1.0f);
+
+    switch (button_id) {
+    case kButtonOptionMusic:
+        config_.music_volume = slider_value;
+        break;
+    case kButtonOptionSound:
+        config_.sound_volume = slider_value;
+        break;
+    case kButtonOptionSensitivity:
+        config_.mouse_sensitivity = slider_value;
+        break;
+    default:
+        return;
+    }
+
+    rebuild_ui();
+}
+
+void App::close_options_menu() {
+    active_slider_id_ = 0;
+    save_config(config_path_, config_);
+    screen_state_ = ScreenState::MainMenu;
+    rebuild_ui();
 }
 
 void App::handle_pending_input() {
@@ -1593,6 +1753,8 @@ void App::handle_pending_input() {
             screen_state_ = ScreenState::MainMenu;
             load_preview_world();
             rebuild_ui();
+        } else if (screen_state_ == ScreenState::Options) {
+            close_options_menu();
         }
     }
 
@@ -1601,8 +1763,9 @@ void App::handle_pending_input() {
     }
 
     pending_left_click_ = false;
+    const POINT scaled_mouse = scaled_mouse_position(config_, client_width_, client_height_, mouse_x_, mouse_y_);
     for (const UiButton& button : ui_buttons_) {
-        if (button.enabled && point_in_rect(button.rect, mouse_x_, mouse_y_)) {
+        if (button.enabled && point_in_rect(button.rect, scaled_mouse.x, scaled_mouse.y)) {
             handle_button(button.id);
             break;
         }
@@ -1619,6 +1782,11 @@ void App::handle_button(int button_id) {
     case kButtonSingleplayer:
         set_mouse_capture(false);
         screen_state_ = ScreenState::WorldSelect;
+        rebuild_ui();
+        break;
+    case kButtonOptions:
+        set_mouse_capture(false);
+        screen_state_ = ScreenState::Options;
         rebuild_ui();
         break;
     case kButtonQuit:
@@ -1650,6 +1818,17 @@ void App::handle_button(int button_id) {
             load_world_library();
             rebuild_ui();
         }
+        break;
+    case kButtonOptionInvertMouse:
+        config_.invert_mouse = !config_.invert_mouse;
+        rebuild_ui();
+        break;
+    case kButtonOptionDifficulty:
+        config_.difficulty = (config_.difficulty + 1) & 3;
+        rebuild_ui();
+        break;
+    case kButtonOptionsDone:
+        close_options_menu();
         break;
     default:
         break;
@@ -1905,15 +2084,15 @@ bool App::draw_textured_subrect(
     return true;
 }
 
-void App::draw_tiled_background(const GlTexture& texture, int scroll_offset) const {
+void App::draw_tiled_background(const GlTexture& texture, int width, int height, int scroll_offset) const {
     if (texture.id == 0) {
-        draw_solid_quad(0.0f, 0.0f, static_cast<float>(client_width_), static_cast<float>(client_height_), 0.25f, 0.25f, 0.25f, 1.0f);
+        draw_solid_quad(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.25f, 0.25f, 0.25f, 1.0f);
         return;
     }
 
-    const float u_max = static_cast<float>(client_width_) / 32.0f;
+    const float u_max = static_cast<float>(width) / 32.0f;
     const float v_base = static_cast<float>(scroll_offset) / 32.0f;
-    const float v_max = static_cast<float>(client_height_) / 32.0f + v_base;
+    const float v_max = static_cast<float>(height) / 32.0f + v_base;
 
     glBindTexture(GL_TEXTURE_2D, texture.id);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -1921,11 +2100,11 @@ void App::draw_tiled_background(const GlTexture& texture, int scroll_offset) con
     glColor4f(64.0f / 255.0f, 64.0f / 255.0f, 64.0f / 255.0f, 1.0f);
     glBegin(GL_QUADS);
     glTexCoord2f(0.0f, v_max);
-    glVertex2f(0.0f, static_cast<float>(client_height_));
+    glVertex2f(0.0f, static_cast<float>(height));
     glTexCoord2f(u_max, v_max);
-    glVertex2f(static_cast<float>(client_width_), static_cast<float>(client_height_));
+    glVertex2f(static_cast<float>(width), static_cast<float>(height));
     glTexCoord2f(u_max, v_base);
-    glVertex2f(static_cast<float>(client_width_), 0.0f);
+    glVertex2f(static_cast<float>(width), 0.0f);
     glTexCoord2f(0.0f, v_base);
     glVertex2f(0.0f, 0.0f);
     glEnd();
@@ -1956,7 +2135,8 @@ void App::draw_outline(float x, float y, float width, float height, float red, f
 }
 
 void App::draw_button(const UiButton& button) const {
-    const bool hovered = point_in_rect(button.rect, mouse_x_, mouse_y_);
+    const POINT scaled_mouse = scaled_mouse_position(config_, client_width_, client_height_, mouse_x_, mouse_y_);
+    const bool hovered = point_in_rect(button.rect, scaled_mouse.x, scaled_mouse.y);
     if (button.id >= kButtonWorldRowBase) {
         const float red = button.selected ? 0.17f : 0.0f;
         const float green = button.selected ? 0.17f : 0.0f;
@@ -1982,7 +2162,7 @@ void App::draw_button(const UiButton& button) const {
         return;
     }
 
-    const int hover_state = !button.enabled ? 0 : ((hovered || button.selected) ? 2 : 1);
+    const int hover_state = !button.enabled ? 0 : (button.kind == UiButton::Kind::Slider ? 0 : ((hovered || button.selected) ? 2 : 1));
     const int width = button.rect.right - button.rect.left;
     const int height = button.rect.bottom - button.rect.top;
     const int half_width = width / 2;
@@ -2014,6 +2194,38 @@ void App::draw_button(const UiButton& button) const {
         1.0f,
         1.0f,
         1.0f);
+
+    if (button.kind == UiButton::Kind::Slider) {
+        const int knob_x = button.rect.left + static_cast<int>(button.slider_value * static_cast<float>(width - 8));
+        draw_textured_subrect(
+            gui_texture_,
+            static_cast<float>(knob_x),
+            static_cast<float>(button.rect.top),
+            4.0f,
+            static_cast<float>(height),
+            0.0f,
+            66.0f,
+            4.0f,
+            static_cast<float>(height),
+            1.0f,
+            1.0f,
+            1.0f,
+            1.0f);
+        draw_textured_subrect(
+            gui_texture_,
+            static_cast<float>(knob_x + 4),
+            static_cast<float>(button.rect.top),
+            4.0f,
+            static_cast<float>(height),
+            196.0f,
+            66.0f,
+            4.0f,
+            static_cast<float>(height),
+            1.0f,
+            1.0f,
+            1.0f,
+            1.0f);
+    }
 
     const unsigned int color = !button.enabled ? 0xA0A0A0FFU : (hovered ? 0xFFFFA0FFU : 0xE0E0E0FFU);
     const int text_width = bitmap_font_.string_width(button.label);
@@ -2075,8 +2287,11 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
             const int delta_x = mouse_x_ - center_x;
             const int delta_y = mouse_y_ - center_y;
             if (delta_x != 0 || delta_y != 0) {
-                player_.yaw += static_cast<float>(delta_x) * 0.15f;
-                player_.pitch -= static_cast<float>(delta_y) * 0.15f;
+                const float sensitivity_base = config_.mouse_sensitivity * 0.6f + 0.2f;
+                const float turn_scale = sensitivity_base * sensitivity_base * sensitivity_base * 8.0f * 0.15f;
+                const float pitch_direction = config_.invert_mouse ? 1.0f : -1.0f;
+                player_.yaw += static_cast<float>(delta_x) * turn_scale;
+                player_.pitch += static_cast<float>(delta_y) * turn_scale * pitch_direction;
                 player_.pitch = std::clamp(player_.pitch, -90.0f, 90.0f);
 
                 POINT center{center_x, center_y};
@@ -2086,6 +2301,9 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
                 mouse_x_ = center_x;
                 mouse_y_ = center_y;
             }
+        } else if (active_slider_id_ != 0) {
+            const POINT scaled_mouse = scaled_mouse_position(config_, client_width_, client_height_, mouse_x_, mouse_y_);
+            update_active_slider(scaled_mouse);
         }
         return 0;
     case WM_LBUTTONDOWN:
@@ -2093,7 +2311,16 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
             mouse_left_down_ = true;
             return 0;
         }
+        mouse_x_ = GET_X_LPARAM(l_param);
+        mouse_y_ = GET_Y_LPARAM(l_param);
         mouse_left_down_ = true;
+        if (screen_state_ == ScreenState::Options) {
+            const POINT scaled_mouse = scaled_mouse_position(config_, client_width_, client_height_, mouse_x_, mouse_y_);
+            if (handle_slider_press(scaled_mouse)) {
+                SetCapture(hwnd);
+                return 0;
+            }
+        }
         SetCapture(hwnd);
         return 0;
     case WM_LBUTTONUP:
@@ -2105,6 +2332,13 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
         }
         mouse_x_ = GET_X_LPARAM(l_param);
         mouse_y_ = GET_Y_LPARAM(l_param);
+        if (active_slider_id_ != 0) {
+            const POINT scaled_mouse = scaled_mouse_position(config_, client_width_, client_height_, mouse_x_, mouse_y_);
+            update_active_slider(scaled_mouse);
+            active_slider_id_ = 0;
+            ReleaseCapture();
+            return 0;
+        }
         pending_left_click_ = true;
         ReleaseCapture();
         return 0;

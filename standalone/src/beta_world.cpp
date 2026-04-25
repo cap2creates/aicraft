@@ -788,7 +788,7 @@ void block_tint(
     green = 1.0f;
     blue = 1.0f;
 
-    if (block_id == 2U && face != BlockFace::Down) {
+    if (block_id == 2U && face == BlockFace::Up) {
         unpack_rgb(grass_color(temperature, humidity), red, green, blue);
         return;
     }
@@ -819,12 +819,19 @@ float face_shade(BlockFace face) {
     }
 }
 
-bool hides_face_between(const BlockRegistry& block_registry, std::uint8_t current_block, std::uint8_t neighbor_block) {
+bool hides_face_between(
+    const BlockRegistry& block_registry,
+    std::uint8_t current_block,
+    std::uint8_t neighbor_block,
+    bool fancy_graphics) {
     if (neighbor_block == 0) {
         return false;
     }
 
     if (neighbor_block == current_block) {
+        if (current_block == 18U && fancy_graphics) {
+            return false;
+        }
         return true;
     }
 
@@ -1641,7 +1648,7 @@ std::vector<ChunkMesh> build_chunk_meshes(
                             world_x + kFaceOffsetX[static_cast<std::size_t>(face_index)],
                             y + kFaceOffsetY[static_cast<std::size_t>(face_index)],
                             world_z + kFaceOffsetZ[static_cast<std::size_t>(face_index)]);
-                        if (hides_face_between(block_registry, block_id, neighbor_block)) {
+                        if (hides_face_between(block_registry, block_id, neighbor_block, fancy_graphics)) {
                             continue;
                         }
 
@@ -1655,6 +1662,16 @@ std::vector<ChunkMesh> build_chunk_meshes(
                         if (block_registry.is_translucent_pass(block_id)) {
                             ++mesh.translucent_quad_count;
                         } else {
+                            ++mesh.opaque_quad_count;
+                        }
+
+                        if (block_id == 2U && fancy_graphics && face != BlockFace::Up && face != BlockFace::Down && !snow_above) {
+                            auto& overlay_vertices = mesh.opaque_vertices;
+                            float overlay_red = 1.0f;
+                            float overlay_green = 1.0f;
+                            float overlay_blue = 1.0f;
+                            unpack_rgb(grass_color(temperature, humidity), overlay_red, overlay_green, overlay_blue);
+                            append_face(overlay_vertices, world_x, y, world_z, face, 38, overlay_red, overlay_green, overlay_blue);
                             ++mesh.opaque_quad_count;
                         }
                     }
