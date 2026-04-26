@@ -1,0 +1,15 @@
+-std=gnu++20
+-Wall
+-Wextra
+-Wpedantic
+-IC:\Users\bradl\OneDrive\Documents\aicraft\standalone\src
+-O2
+-o
+C:\Users\bradl\OneDrive\Documents\aicraft\standalone\build\aicraft.exe
+-lopengl32
+-lglu32
+-lgdi32
+-luser32
+-lshell32
+-lwinmm
+-lgdiplus
