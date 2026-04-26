@@ -17,6 +17,11 @@ struct RuntimeConfig {
     int gui_scale = 0;
     float mouse_sensitivity = 0.5f;
     bool invert_mouse = false;
+    int render_distance = 0;
+    bool view_bobbing = true;
+    bool anaglyph = false;
+    bool advanced_opengl = false;
+    int framerate_limit = 1;
     int difficulty = 2;
     float fov_degrees = 70.0f;
     int render_distance_chunks = 8;

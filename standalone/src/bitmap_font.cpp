@@ -5,6 +5,7 @@
 #include <gl/GL.h>
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 
@@ -50,8 +51,11 @@ bool pixel_is_drawn(const ImageData& image, int x, int y_from_top) {
         return false;
     }
 
+    // PNG pixels are stored bottom-up for OpenGL upload, but Beta's width scan
+    // walks the font atlas using top-left image coordinates.
+    const int storage_y = image.height - 1 - y_from_top;
     const std::size_t index =
-        (static_cast<std::size_t>(y_from_top) * static_cast<std::size_t>(image.width) + static_cast<std::size_t>(x)) * 4U;
+        (static_cast<std::size_t>(storage_y) * static_cast<std::size_t>(image.width) + static_cast<std::size_t>(x)) * 4U;
     const unsigned char blue = image.pixels_rgba[index + 2];
     return blue > 0;
 }
@@ -70,6 +74,28 @@ unsigned int darken_color(unsigned int rgba) {
     const unsigned int blue = ((rgba >> 8) & 255U) / 4U;
     const unsigned int alpha = rgba & 255U;
     return (red << 24) | (green << 16) | (blue << 8) | alpha;
+}
+
+unsigned int color_from_format_code(char code, unsigned int alpha, bool shadow) {
+    const std::string codes = "0123456789abcdef";
+    const std::size_t found = codes.find(static_cast<char>(std::tolower(static_cast<unsigned char>(code))));
+    const int index = found == std::string::npos ? 15 : static_cast<int>(found);
+
+    const int brightness = (index >> 3 & 1) * 85;
+    int red = (index >> 2 & 1) * 170 + brightness;
+    int green = (index >> 1 & 1) * 170 + brightness;
+    int blue = (index & 1) * 170 + brightness;
+    if (index == 6) {
+        red += 85;
+    }
+    if (shadow) {
+        red /= 4;
+        green /= 4;
+        blue /= 4;
+    }
+
+    return (static_cast<unsigned int>(red) << 24) | (static_cast<unsigned int>(green) << 16) |
+           (static_cast<unsigned int>(blue) << 8) | alpha;
 }
 
 }  // namespace
@@ -186,12 +212,12 @@ int BitmapFont::line_height() const {
 }
 
 void BitmapFont::draw_text(std::string_view text, float x, float y, unsigned int rgba) const {
-    draw_text_internal(text, x, y, rgba);
+    draw_text_internal(text, x, y, rgba, false);
 }
 
 void BitmapFont::draw_text_with_shadow(std::string_view text, float x, float y, unsigned int rgba) const {
-    draw_text_internal(text, x + 1.0f, y + 1.0f, darken_color(rgba));
-    draw_text_internal(text, x, y, rgba);
+    draw_text_internal(text, x + 1.0f, y + 1.0f, rgba, true);
+    draw_text_internal(text, x, y, rgba, false);
 }
 
 int BitmapFont::glyph_index_for_character(char character) const {
@@ -203,13 +229,15 @@ int BitmapFont::glyph_index_for_character(char character) const {
     return -1;
 }
 
-void BitmapFont::draw_text_internal(std::string_view text, float x, float y, unsigned int rgba) const {
+void BitmapFont::draw_text_internal(std::string_view text, float x, float y, unsigned int rgba, bool shadow) const {
     if (!valid() || text.empty()) {
         return;
     }
 
     glBindTexture(GL_TEXTURE_2D, texture_id_);
-    set_gl_color(rgba);
+    const unsigned int alpha = rgba & 255U;
+    unsigned int current_color = shadow ? darken_color(rgba) : rgba;
+    set_gl_color(current_color);
 
     float cursor_x = x;
     float cursor_y = y;
@@ -222,6 +250,8 @@ void BitmapFont::draw_text_internal(std::string_view text, float x, float y, uns
             continue;
         }
         if (static_cast<unsigned char>(character) == 167U && index + 1 < text.size()) {
+            current_color = color_from_format_code(text[index + 1], alpha, shadow);
+            set_gl_color(current_color);
             ++index;
             continue;
         }

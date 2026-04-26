@@ -43,6 +43,22 @@ constexpr int kButtonOptionSound = 13;
 constexpr int kButtonOptionInvertMouse = 14;
 constexpr int kButtonOptionSensitivity = 15;
 constexpr int kButtonOptionDifficulty = 16;
+constexpr int kButtonBackToGame = 17;
+constexpr int kButtonSaveQuitToTitle = 18;
+constexpr int kButtonVideoSettings = 19;
+constexpr int kButtonControls = 20;
+constexpr int kButtonVideoDone = 21;
+constexpr int kButtonOptionGraphics = 22;
+constexpr int kButtonOptionRenderDistance = 23;
+constexpr int kButtonOptionAmbientOcclusion = 24;
+constexpr int kButtonOptionFramerateLimit = 25;
+constexpr int kButtonOptionAnaglyph = 26;
+constexpr int kButtonOptionViewBobbing = 27;
+constexpr int kButtonOptionGuiScale = 28;
+constexpr int kButtonOptionAdvancedOpenGL = 29;
+constexpr int kButtonOptionFov = 30;
+constexpr int kButtonAchievements = 31;
+constexpr int kButtonStats = 32;
 constexpr int kButtonWorldRowBase = 1000;
 
 struct CameraState {
@@ -277,6 +293,77 @@ std::string difficulty_label(int difficulty) {
     return std::string("Difficulty: ") + kDifficulties[clamped];
 }
 
+std::string render_distance_label(int render_distance) {
+    static constexpr const char* kRenderDistances[] = {"Far", "Normal", "Short", "Tiny"};
+    return std::string("Render Distance: ") + kRenderDistances[std::clamp(render_distance, 0, 3)];
+}
+
+std::string view_bobbing_label(bool enabled) {
+    return std::string("View Bobbing: ") + (enabled ? "ON" : "OFF");
+}
+
+std::string anaglyph_label(bool enabled) {
+    return std::string("3D Anaglyph: ") + (enabled ? "ON" : "OFF");
+}
+
+std::string advanced_opengl_label(bool enabled) {
+    return std::string("Advanced OpenGL: ") + (enabled ? "ON" : "OFF");
+}
+
+std::string framerate_limit_label(int framerate_limit) {
+    static constexpr const char* kFramerateLimits[] = {"Performance: Max FPS", "Performance: Balanced", "Performance: Power saver"};
+    return kFramerateLimits[std::clamp(framerate_limit, 0, 2)];
+}
+
+std::string graphics_label(bool fancy_graphics) {
+    return std::string("Graphics: ") + (fancy_graphics ? "Fancy" : "Fast");
+}
+
+std::string ambient_occlusion_label(bool ambient_occlusion) {
+    return std::string("Smooth Lighting: ") + (ambient_occlusion ? "ON" : "OFF");
+}
+
+std::string gui_scale_label(int gui_scale) {
+    static constexpr const char* kGuiScales[] = {"Auto", "Small", "Normal", "Large"};
+    return std::string("GUI Scale: ") + kGuiScales[std::clamp(gui_scale, 0, 3)];
+}
+
+std::string fov_label(float fov_degrees) {
+    return "FOV: " + std::to_string(static_cast<int>(std::round(fov_degrees)));
+}
+
+float gui_scale_slider_value(int gui_scale) {
+    return static_cast<float>(std::clamp(gui_scale, 0, 3)) / 3.0f;
+}
+
+int gui_scale_from_slider(float slider_value) {
+    return std::clamp(static_cast<int>(std::round(slider_value * 3.0f)), 0, 3);
+}
+
+float fov_slider_value(float fov_degrees) {
+    return (std::clamp(fov_degrees, 30.0f, 110.0f) - 30.0f) / 80.0f;
+}
+
+int chunk_radius_for_render_distance(int render_distance) {
+    static constexpr int kChunkRadii[] = {8, 6, 4, 2};
+    return kChunkRadii[std::clamp(render_distance, 0, 3)];
+}
+
+int active_fps_cap(const RuntimeConfig& config) {
+    if (config.fps_cap > 0) {
+        return config.fps_cap;
+    }
+
+    switch (config.framerate_limit) {
+    case 1:
+        return 120;
+    case 2:
+        return 40;
+    default:
+        return 0;
+    }
+}
+
 CameraState make_camera_state(App::ScreenState screen_state, int ticks_ran) {
     CameraState camera;
     const float orbit_angle = static_cast<float>(ticks_ran) * (screen_state == App::ScreenState::WorldView ? 0.0065f : 0.011f);
@@ -323,6 +410,86 @@ AxisAlignedBox player_box(const App::PlayerState& player) {
         player.x + kHalfWidth,
         player.y + 1.8,
         player.z + kHalfWidth};
+}
+
+AxisAlignedBox dropped_item_box(const App::DroppedItem& item) {
+    constexpr double kHalfWidth = 0.125;
+    return AxisAlignedBox{
+        item.x - kHalfWidth,
+        item.y,
+        item.z - kHalfWidth,
+        item.x + kHalfWidth,
+        item.y + 0.25,
+        item.z + kHalfWidth};
+}
+
+bool boxes_intersect(const AxisAlignedBox& left, const AxisAlignedBox& right) {
+    return left.max_x > right.min_x && left.min_x < right.max_x && left.max_y > right.min_y &&
+           left.min_y < right.max_y && left.max_z > right.min_z && left.min_z < right.max_z;
+}
+
+std::vector<AxisAlignedBox> collect_collision_boxes(
+    const DemoWorld& world,
+    const BlockRegistry& block_registry,
+    const AxisAlignedBox& search_box);
+
+void move_dropped_item(
+    App::DroppedItem& item,
+    const DemoWorld& world,
+    const BlockRegistry& block_registry,
+    double dx,
+    double dy,
+    double dz) {
+    AxisAlignedBox box = dropped_item_box(item);
+    const double original_dy = dy;
+    const auto collision_boxes = collect_collision_boxes(world, block_registry, box.add_coord(dx, dy, dz));
+
+    for (const AxisAlignedBox& collision_box : collision_boxes) {
+        dy = collision_box.calculate_y_offset(box, dy);
+    }
+    box.offset(0.0, dy, 0.0);
+
+    for (const AxisAlignedBox& collision_box : collision_boxes) {
+        dx = collision_box.calculate_x_offset(box, dx);
+    }
+    box.offset(dx, 0.0, 0.0);
+
+    for (const AxisAlignedBox& collision_box : collision_boxes) {
+        dz = collision_box.calculate_z_offset(box, dz);
+    }
+    box.offset(0.0, 0.0, dz);
+
+    item.on_ground = original_dy != dy && original_dy < 0.0;
+    if (dx != 0.0 || dz != 0.0) {
+        item.rotation += static_cast<float>(std::sqrt(dx * dx + dz * dz) * 180.0);
+    }
+
+    item.x = (box.min_x + box.max_x) * 0.5;
+    item.y = box.min_y;
+    item.z = (box.min_z + box.max_z) * 0.5;
+}
+
+void offset_from_face(BlockFace face, int& x, int& y, int& z) {
+    switch (face) {
+    case BlockFace::Down:
+        --y;
+        break;
+    case BlockFace::Up:
+        ++y;
+        break;
+    case BlockFace::North:
+        --z;
+        break;
+    case BlockFace::South:
+        ++z;
+        break;
+    case BlockFace::West:
+        --x;
+        break;
+    case BlockFace::East:
+        ++x;
+        break;
+    }
 }
 
 void look_vector(float yaw, float pitch, double& out_x, double& out_y, double& out_z) {
@@ -836,6 +1003,7 @@ bool App::rebuild_world_for_seed(std::int64_t world_seed, int chunk_radius) {
 bool App::load_preview_world() {
     set_mouse_capture(false);
     player_.active = false;
+    dropped_items_.clear();
     mining_active_ = false;
     mining_progress_ = 0.0f;
     active_world_name_ = "Preview";
@@ -864,6 +1032,9 @@ bool App::load_selected_world() {
         return false;
     }
 
+    player_.hotbar_block_ids.fill(0U);
+    player_.hotbar_stack_counts.fill(0);
+    dropped_items_.clear();
     initialize_player_spawn();
     return true;
 }
@@ -972,9 +1143,15 @@ void App::tick_world_view() {
     player_.previous_x = player_.x;
     player_.previous_y = player_.y;
     player_.previous_z = player_.z;
+    player_.prev_distance_walked_modified = player_.distance_walked_modified;
+    player_.prev_camera_yaw = player_.camera_yaw;
+    player_.prev_camera_pitch = player_.camera_pitch;
 
     if (mining_wait_ticks_ > 0) {
         --mining_wait_ticks_;
+    }
+    if (use_wait_ticks_ > 0) {
+        --use_wait_ticks_;
     }
 
     float move_strafe = 0.0f;
@@ -1020,9 +1197,96 @@ void App::tick_world_view() {
     player_.motion_x *= friction;
     player_.motion_z *= friction;
 
+    const float horizontal_motion =
+        static_cast<float>(std::sqrt(player_.motion_x * player_.motion_x + player_.motion_z * player_.motion_z));
+    float bobbing_yaw = std::min(horizontal_motion * 4.0f, 0.1f);
+    float bobbing_pitch = static_cast<float>(std::atan(-player_.motion_y * 0.2) * 15.0);
+    if (!player_.on_ground || player_.health <= 0) {
+        bobbing_yaw = 0.0f;
+    }
+    if (player_.on_ground || player_.health <= 0) {
+        bobbing_pitch = 0.0f;
+    }
+    player_.camera_yaw += (bobbing_yaw - player_.camera_yaw) * 0.4f;
+    player_.camera_pitch += (bobbing_pitch - player_.camera_pitch) * 0.8f;
+    player_.distance_walked_modified += horizontal_motion * 0.6f;
+
     if (player_.y < -64.0) {
         initialize_player_spawn();
         return;
+    }
+
+    tick_dropped_items();
+    update_world_interactions();
+}
+
+void App::tick_dropped_items() {
+    if (!world_ || !player_.active) {
+        dropped_items_.clear();
+        return;
+    }
+
+    const AxisAlignedBox player_collision_box = player_box(player_);
+    for (DroppedItem& item : dropped_items_) {
+        if (item.dead) {
+            continue;
+        }
+
+        item.previous_x = item.x;
+        item.previous_y = item.y;
+        item.previous_z = item.z;
+        if (item.pickup_delay > 0) {
+            --item.pickup_delay;
+        }
+
+        item.motion_y -= 0.04;
+        move_dropped_item(item, *world_, block_registry_, item.motion_x, item.motion_y, item.motion_z);
+
+        float friction = 0.98f;
+        if (item.on_ground) {
+            friction = 0.588f;
+            const int below_x = static_cast<int>(std::floor(item.x));
+            const int below_y = static_cast<int>(std::floor(item.y)) - 1;
+            const int below_z = static_cast<int>(std::floor(item.z));
+            const std::uint8_t below_block_id = world_->get_block_id(below_x, below_y, below_z);
+            if (below_block_id != 0U) {
+                friction = block_registry_.slipperiness(below_block_id) * 0.98f;
+            }
+        }
+
+        item.motion_x *= friction;
+        item.motion_y *= 0.98;
+        item.motion_z *= friction;
+        if (item.on_ground) {
+            item.motion_y *= -0.5;
+        }
+
+        item.rotation += 2.0f;
+        ++item.age;
+        if (item.age >= 6000) {
+            item.dead = true;
+            continue;
+        }
+
+        if (item.pickup_delay == 0 && boxes_intersect(player_collision_box, dropped_item_box(item)) &&
+            add_block_to_inventory(item.block_id, 1)) {
+            item.dead = true;
+        }
+    }
+
+    dropped_items_.erase(
+        std::remove_if(dropped_items_.begin(), dropped_items_.end(), [](const DroppedItem& item) { return item.dead; }),
+        dropped_items_.end());
+}
+
+void App::update_world_interactions() {
+    if (!world_ || !player_.active) {
+        return;
+    }
+
+    if (mouse_right_down_ && use_wait_ticks_ <= 0) {
+        try_place_selected_block();
+        use_wait_ticks_ = 5;
     }
 
     if (!mouse_left_down_) {
@@ -1058,12 +1322,162 @@ void App::tick_world_view() {
         return;
     }
 
+    const std::uint8_t dropped_block_id = block_registry_.drop_block_id(block_id);
+    if (dropped_block_id != 0U) {
+        spawn_block_drop(hit.x, hit.y, hit.z, dropped_block_id);
+    }
     world_->set_block_id(hit.x, hit.y, hit.z, 0U);
     world_->refresh_height_maps();
     rebuild_world_meshes();
     mining_active_ = false;
     mining_progress_ = 0.0f;
     mining_wait_ticks_ = 5;
+}
+
+void App::try_place_selected_block() {
+    if (!world_ || !player_.active) {
+        return;
+    }
+
+    const int selected_slot = std::clamp(player_.selected_hotbar, 0, 8);
+    if (player_.hotbar_stack_counts[selected_slot] <= 0) {
+        return;
+    }
+
+    const std::uint8_t block_id = player_.hotbar_block_ids[selected_slot];
+    if (!block_registry_.has_geometry(block_id)) {
+        return;
+    }
+
+    RaycastHit hit = raycast_block(*world_, block_registry_, player_, kBlockReachDistance);
+    if (!hit.hit) {
+        return;
+    }
+
+    int place_x = hit.x;
+    int place_y = hit.y;
+    int place_z = hit.z;
+    offset_from_face(hit.face, place_x, place_y, place_z);
+    if (place_y < 0 || place_y >= kChunkHeight) {
+        return;
+    }
+    if (world_->get_block_id(place_x, place_y, place_z) != 0U) {
+        return;
+    }
+
+    const AxisAlignedBox placed_block_box{
+        static_cast<double>(place_x),
+        static_cast<double>(place_y),
+        static_cast<double>(place_z),
+        static_cast<double>(place_x + 1),
+        static_cast<double>(place_y + 1),
+        static_cast<double>(place_z + 1)};
+    if (boxes_intersect(player_box(player_), placed_block_box)) {
+        return;
+    }
+
+    world_->set_block_id(place_x, place_y, place_z, block_id);
+    world_->refresh_height_maps();
+    rebuild_world_meshes();
+    --player_.hotbar_stack_counts[selected_slot];
+    if (player_.hotbar_stack_counts[selected_slot] <= 0) {
+        player_.hotbar_stack_counts[selected_slot] = 0;
+        player_.hotbar_block_ids[selected_slot] = 0U;
+    }
+}
+
+void App::try_drop_selected_block() {
+    const int selected_slot = std::clamp(player_.selected_hotbar, 0, 8);
+    if (player_.hotbar_stack_counts[selected_slot] <= 0) {
+        return;
+    }
+
+    const std::uint8_t block_id = player_.hotbar_block_ids[selected_slot];
+    spawn_player_drop(block_id);
+    --player_.hotbar_stack_counts[selected_slot];
+    if (player_.hotbar_stack_counts[selected_slot] <= 0) {
+        player_.hotbar_stack_counts[selected_slot] = 0;
+        player_.hotbar_block_ids[selected_slot] = 0U;
+    }
+}
+
+bool App::add_block_to_inventory(std::uint8_t block_id, int count) {
+    if (block_id == 0U || count <= 0) {
+        return false;
+    }
+
+    int remaining = count;
+    for (std::size_t slot = 0; slot < player_.hotbar_block_ids.size() && remaining > 0; ++slot) {
+        if (player_.hotbar_block_ids[slot] != block_id || player_.hotbar_stack_counts[slot] >= 64) {
+            continue;
+        }
+
+        const int amount = std::min(remaining, 64 - player_.hotbar_stack_counts[slot]);
+        player_.hotbar_stack_counts[slot] += amount;
+        remaining -= amount;
+    }
+
+    for (std::size_t slot = 0; slot < player_.hotbar_block_ids.size() && remaining > 0; ++slot) {
+        if (player_.hotbar_stack_counts[slot] != 0) {
+            continue;
+        }
+
+        const int amount = std::min(remaining, 64);
+        player_.hotbar_block_ids[slot] = block_id;
+        player_.hotbar_stack_counts[slot] = amount;
+        remaining -= amount;
+    }
+
+    return remaining == 0;
+}
+
+void App::spawn_block_drop(int block_x, int block_y, int block_z, std::uint8_t block_id) {
+    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    DroppedItem item;
+    item.block_id = block_id;
+    item.x = static_cast<double>(block_x) + unit(random_engine_) * 0.7 + 0.15;
+    item.y = static_cast<double>(block_y) + unit(random_engine_) * 0.7 + 0.15;
+    item.z = static_cast<double>(block_z) + unit(random_engine_) * 0.7 + 0.15;
+    item.previous_x = item.x;
+    item.previous_y = item.y;
+    item.previous_z = item.z;
+    item.motion_x = unit(random_engine_) * 0.2 - 0.1;
+    item.motion_y = 0.2;
+    item.motion_z = unit(random_engine_) * 0.2 - 0.1;
+    item.rotation = static_cast<float>(unit(random_engine_) * 360.0);
+    item.pickup_delay = 10;
+    dropped_items_.push_back(item);
+}
+
+void App::spawn_player_drop(std::uint8_t block_id) {
+    if (!player_.active || block_id == 0U) {
+        return;
+    }
+
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+    DroppedItem item;
+    item.block_id = block_id;
+    item.x = player_.x;
+    item.y = player_.y - 0.3 + kPlayerEyeHeight;
+    item.z = player_.z;
+    item.previous_x = item.x;
+    item.previous_y = item.y;
+    item.previous_z = item.z;
+    item.rotation = unit(random_engine_) * 360.0f;
+    item.pickup_delay = 40;
+
+    float magnitude = 0.3f;
+    const float yaw_radians = player_.yaw / 180.0f * static_cast<float>(std::numbers::pi);
+    const float pitch_radians = player_.pitch / 180.0f * static_cast<float>(std::numbers::pi);
+    item.motion_x = static_cast<double>(-std::sin(yaw_radians) * std::cos(pitch_radians) * magnitude);
+    item.motion_z = static_cast<double>(std::cos(yaw_radians) * std::cos(pitch_radians) * magnitude);
+    item.motion_y = static_cast<double>(-std::sin(pitch_radians) * magnitude + 0.1f);
+    magnitude = 0.02f * unit(random_engine_);
+    const float random_angle = unit(random_engine_) * static_cast<float>(std::numbers::pi) * 2.0f;
+    item.motion_x += std::cos(random_angle) * magnitude;
+    item.motion_y += static_cast<double>((unit(random_engine_) - unit(random_engine_)) * 0.1f);
+    item.motion_z += std::sin(random_angle) * magnitude;
+    dropped_items_.push_back(item);
 }
 
 void App::initialize_player_spawn() {
@@ -1098,6 +1512,12 @@ void App::initialize_player_spawn() {
     player_.pitch = 0.0f;
     player_.health = 20;
     player_.selected_hotbar = 0;
+    player_.distance_walked_modified = 0.0f;
+    player_.prev_distance_walked_modified = 0.0f;
+    player_.camera_yaw = 0.0f;
+    player_.prev_camera_yaw = 0.0f;
+    player_.camera_pitch = 0.0f;
+    player_.prev_camera_pitch = 0.0f;
     player_.on_ground = false;
     player_.collided_horizontally = false;
     player_.active = true;
@@ -1161,7 +1581,7 @@ bool App::rebuild_world_meshes() {
 }
 
 void App::render(float partial_ticks) {
-    if (screen_state_ == ScreenState::WorldView) {
+    if (screen_state_ == ScreenState::WorldView || is_world_overlay_screen()) {
         render_world(partial_ticks);
     } else {
         glViewport(0, 0, client_width_, client_height_);
@@ -1185,7 +1605,7 @@ void App::render_world(float partial_ticks) {
     }
 
     CameraState camera;
-    if (screen_state_ == ScreenState::WorldView && player_.active) {
+    if (player_.active) {
         camera.x = static_cast<float>(player_.previous_x + (player_.x - player_.previous_x) * partial_ticks);
         camera.y = static_cast<float>(player_.previous_y + (player_.y - player_.previous_y) * partial_ticks + kPlayerEyeHeight);
         camera.z = static_cast<float>(player_.previous_z + (player_.z - player_.previous_z) * partial_ticks);
@@ -1213,6 +1633,28 @@ void App::render_world(float partial_ticks) {
         0.0,
         1.0,
         0.0);
+    if (player_.active && config_.view_bobbing) {
+        const float walk_delta = player_.distance_walked_modified - player_.prev_distance_walked_modified;
+        const float walk = -(player_.distance_walked_modified + walk_delta * partial_ticks);
+        const float camera_yaw = player_.prev_camera_yaw + (player_.camera_yaw - player_.prev_camera_yaw) * partial_ticks;
+        const float camera_pitch =
+            player_.prev_camera_pitch + (player_.camera_pitch - player_.prev_camera_pitch) * partial_ticks;
+        glTranslatef(
+            std::sin(walk * static_cast<float>(std::numbers::pi)) * camera_yaw * 0.5f,
+            -std::abs(std::cos(walk * static_cast<float>(std::numbers::pi)) * camera_yaw),
+            0.0f);
+        glRotatef(
+            std::sin(walk * static_cast<float>(std::numbers::pi)) * camera_yaw * 3.0f,
+            0.0f,
+            0.0f,
+            1.0f);
+        glRotatef(
+            std::abs(std::cos(walk * static_cast<float>(std::numbers::pi) - 0.2f) * camera_yaw) * 5.0f,
+            1.0f,
+            0.0f,
+            0.0f);
+        glRotatef(camera_pitch, 1.0f, 0.0f, 0.0f);
+    }
 
     last_rendered_chunk_count_ = 0;
     last_rendered_opaque_quads_ = 0;
@@ -1233,10 +1675,18 @@ void App::render_world(float partial_ticks) {
 
     std::vector<std::pair<float, std::size_t>> translucent_chunks;
     translucent_chunks.reserve(chunk_render_lists_.size());
+    const int render_chunk_radius = chunk_radius_for_render_distance(config_.render_distance);
+    const int camera_chunk_x = static_cast<int>(std::floor(camera.x)) >> 4;
+    const int camera_chunk_z = static_cast<int>(std::floor(camera.z)) >> 4;
 
     for (std::size_t index = 0; index < chunk_render_lists_.size(); ++index) {
         const ChunkRenderList& chunk = chunk_render_lists_[index];
         if (!chunk_visible(chunk, camera)) {
+            continue;
+        }
+        if (player_.active &&
+            (std::abs(chunk.chunk_x - camera_chunk_x) > render_chunk_radius ||
+             std::abs(chunk.chunk_z - camera_chunk_z) > render_chunk_radius)) {
             continue;
         }
 
@@ -1277,6 +1727,10 @@ void App::render_world(float partial_ticks) {
         }
     }
 
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    render_dropped_items(partial_ticks);
+
     if (use_vertex_buffers_) {
         p_gl_bind_buffer(kGlArrayBuffer, 0);
         glDisableClientState(GL_COLOR_ARRAY);
@@ -1303,8 +1757,14 @@ void App::render_ui() {
     case ScreenState::WorldSelect:
         render_world_select();
         break;
+    case ScreenState::PauseMenu:
+        render_pause_menu();
+        break;
     case ScreenState::Options:
         render_options_menu();
+        break;
+    case ScreenState::VideoOptions:
+        render_video_options_menu();
         break;
     case ScreenState::WorldView:
         render_world_view_hud();
@@ -1392,11 +1852,75 @@ void App::render_world_select() {
     }
 }
 
+void App::render_pause_menu() {
+    const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
+    draw_solid_quad(
+        0.0f,
+        0.0f,
+        static_cast<float>(scaled.scaled_width),
+        static_cast<float>(scaled.scaled_height),
+        0.0f,
+        0.0f,
+        0.0f,
+        0.5f);
+
+    const std::string title = "Game menu";
+    bitmap_font_.draw_text_with_shadow(
+        title,
+        static_cast<float>((scaled.scaled_width - bitmap_font_.string_width(title)) / 2),
+        40.0f,
+        0xFFFFFFFFU);
+
+    for (const UiButton& button : ui_buttons_) {
+        draw_button(button);
+    }
+}
+
 void App::render_options_menu() {
     const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
-    draw_tiled_background(gui_background_texture_, scaled.scaled_width, scaled.scaled_height, 0);
+    if (options_return_screen_ == ScreenState::PauseMenu) {
+        draw_solid_quad(
+            0.0f,
+            0.0f,
+            static_cast<float>(scaled.scaled_width),
+            static_cast<float>(scaled.scaled_height),
+            0.0f,
+            0.0f,
+            0.0f,
+            0.5f);
+    } else {
+        draw_tiled_background(gui_background_texture_, scaled.scaled_width, scaled.scaled_height, 0);
+    }
 
     const std::string title = "Options";
+    bitmap_font_.draw_text_with_shadow(
+        title,
+        static_cast<float>((scaled.scaled_width - bitmap_font_.string_width(title)) / 2),
+        20.0f,
+        0xFFFFFFFFU);
+
+    for (const UiButton& button : ui_buttons_) {
+        draw_button(button);
+    }
+}
+
+void App::render_video_options_menu() {
+    const ScaledResolutionState scaled = make_scaled_resolution(config_, client_width_, client_height_);
+    if (options_return_screen_ == ScreenState::PauseMenu) {
+        draw_solid_quad(
+            0.0f,
+            0.0f,
+            static_cast<float>(scaled.scaled_width),
+            static_cast<float>(scaled.scaled_height),
+            0.0f,
+            0.0f,
+            0.0f,
+            0.5f);
+    } else {
+        draw_tiled_background(gui_background_texture_, scaled.scaled_width, scaled.scaled_height, 0);
+    }
+
+    const std::string title = "Video Settings";
     bitmap_font_.draw_text_with_shadow(
         title,
         static_cast<float>((scaled.scaled_width - bitmap_font_.string_width(title)) / 2),
@@ -1440,6 +1964,19 @@ void App::render_world_view_hud() {
         1.0f,
         1.0f,
         1.0f);
+    for (int slot_index = 0; slot_index < 9; ++slot_index) {
+        const int slot_x = center_x - 90 + slot_index * 20;
+        const int slot_y = bottom_y + 3;
+        draw_hotbar_item_icon(slot_index, slot_x, slot_y);
+        if (player_.hotbar_stack_counts[slot_index] > 1) {
+            const std::string count_text = std::to_string(player_.hotbar_stack_counts[slot_index]);
+            bitmap_font_.draw_text_with_shadow(
+                count_text,
+                static_cast<float>(slot_x + 19 - 2 - bitmap_font_.string_width(count_text)),
+                static_cast<float>(slot_y + 9),
+                0xFFFFFFFFU);
+        }
+    }
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR);
     draw_textured_subrect(
@@ -1517,6 +2054,185 @@ void App::render_world_view_hud() {
         std::to_string(static_cast<int>(std::floor(player_.z)));
     bitmap_font_.draw_text_with_shadow(stats_line, 2.0f, 2.0f, 0xFFFFFFFFU);
     bitmap_font_.draw_text_with_shadow(active_world_name_, 2.0f, 12.0f, 0xFFFFFFFFU);
+}
+
+void App::draw_hotbar_item_icon(int slot_index, int scaled_x, int scaled_y) const {
+    if (slot_index < 0 || slot_index >= static_cast<int>(player_.hotbar_block_ids.size()) || terrain_texture_.id == 0) {
+        return;
+    }
+
+    if (player_.hotbar_stack_counts[slot_index] <= 0) {
+        return;
+    }
+
+    const std::uint8_t block_id = player_.hotbar_block_ids[slot_index];
+    if (block_id == 0U || !block_registry_.has_geometry(block_id)) {
+        return;
+    }
+
+    const int texture_index =
+        block_registry_.texture_index_for_face(block_id, BlockFace::South, 0U, config_.fancy_graphics, false);
+    draw_textured_subrect(
+        terrain_texture_,
+        static_cast<float>(scaled_x),
+        static_cast<float>(scaled_y),
+        16.0f,
+        16.0f,
+        static_cast<float>((texture_index % 16) * 16),
+        static_cast<float>((texture_index / 16) * 16),
+        16.0f,
+        16.0f,
+        1.0f,
+        1.0f,
+        1.0f,
+        1.0f);
+}
+
+void App::render_dropped_items(float partial_ticks) const {
+    if (terrain_texture_.id == 0) {
+        return;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, terrain_texture_.id);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.1f);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+
+    auto emit_face = [&](BlockFace face, int texture_index) {
+        constexpr float kTilePixels = 16.0f;
+        constexpr float kTileMaxPixel = 15.99f;
+        constexpr float kAtlasPixels = 256.0f;
+        const float pixel_x = static_cast<float>(texture_index % 16) * kTilePixels;
+        const float pixel_y = static_cast<float>(texture_index / 16) * kTilePixels;
+        const float u0 = pixel_x / kAtlasPixels;
+        const float u1 = (pixel_x + kTileMaxPixel) / kAtlasPixels;
+        const float v0 = 1.0f - pixel_y / kAtlasPixels;
+        const float v1 = 1.0f - (pixel_y + kTileMaxPixel) / kAtlasPixels;
+
+        switch (face) {
+        case BlockFace::Down:
+            glTexCoord2f(u0, v0);
+            glVertex3f(-0.5f, -0.5f, -0.5f);
+            glTexCoord2f(u1, v0);
+            glVertex3f(0.5f, -0.5f, -0.5f);
+            glTexCoord2f(u1, v1);
+            glVertex3f(0.5f, -0.5f, 0.5f);
+            glTexCoord2f(u0, v1);
+            glVertex3f(-0.5f, -0.5f, 0.5f);
+            break;
+        case BlockFace::Up:
+            glTexCoord2f(u0, v1);
+            glVertex3f(-0.5f, 0.5f, 0.5f);
+            glTexCoord2f(u1, v1);
+            glVertex3f(0.5f, 0.5f, 0.5f);
+            glTexCoord2f(u1, v0);
+            glVertex3f(0.5f, 0.5f, -0.5f);
+            glTexCoord2f(u0, v0);
+            glVertex3f(-0.5f, 0.5f, -0.5f);
+            break;
+        case BlockFace::North:
+            glTexCoord2f(u1, v1);
+            glVertex3f(0.5f, -0.5f, -0.5f);
+            glTexCoord2f(u0, v1);
+            glVertex3f(-0.5f, -0.5f, -0.5f);
+            glTexCoord2f(u0, v0);
+            glVertex3f(-0.5f, 0.5f, -0.5f);
+            glTexCoord2f(u1, v0);
+            glVertex3f(0.5f, 0.5f, -0.5f);
+            break;
+        case BlockFace::South:
+            glTexCoord2f(u0, v1);
+            glVertex3f(-0.5f, -0.5f, 0.5f);
+            glTexCoord2f(u1, v1);
+            glVertex3f(0.5f, -0.5f, 0.5f);
+            glTexCoord2f(u1, v0);
+            glVertex3f(0.5f, 0.5f, 0.5f);
+            glTexCoord2f(u0, v0);
+            glVertex3f(-0.5f, 0.5f, 0.5f);
+            break;
+        case BlockFace::West:
+            glTexCoord2f(u1, v1);
+            glVertex3f(-0.5f, -0.5f, -0.5f);
+            glTexCoord2f(u0, v1);
+            glVertex3f(-0.5f, -0.5f, 0.5f);
+            glTexCoord2f(u0, v0);
+            glVertex3f(-0.5f, 0.5f, 0.5f);
+            glTexCoord2f(u1, v0);
+            glVertex3f(-0.5f, 0.5f, -0.5f);
+            break;
+        case BlockFace::East:
+            glTexCoord2f(u1, v1);
+            glVertex3f(0.5f, -0.5f, 0.5f);
+            glTexCoord2f(u0, v1);
+            glVertex3f(0.5f, -0.5f, -0.5f);
+            glTexCoord2f(u0, v0);
+            glVertex3f(0.5f, 0.5f, -0.5f);
+            glTexCoord2f(u1, v0);
+            glVertex3f(0.5f, 0.5f, 0.5f);
+            break;
+        }
+    };
+
+    auto draw_shaded_face = [&](BlockFace face, int texture_index, float shade) {
+        glColor4f(shade, shade, shade, 1.0f);
+        glBegin(GL_QUADS);
+        emit_face(face, texture_index);
+        glEnd();
+    };
+
+    for (const DroppedItem& item : dropped_items_) {
+        if (item.dead || item.block_id == 0U || !block_registry_.has_geometry(item.block_id)) {
+            continue;
+        }
+
+        const float x = static_cast<float>(item.previous_x + (item.x - item.previous_x) * partial_ticks);
+        const float y = static_cast<float>(item.previous_y + (item.y - item.previous_y) * partial_ticks);
+        const float z = static_cast<float>(item.previous_z + (item.z - item.previous_z) * partial_ticks);
+        const float phase = item.rotation / 180.0f * static_cast<float>(std::numbers::pi);
+        const float bob = std::sin((static_cast<float>(item.age) + partial_ticks) / 10.0f + phase) * 0.1f + 0.1f;
+        const float spin =
+            ((static_cast<float>(item.age) + partial_ticks) / 20.0f + phase) * (180.0f / static_cast<float>(std::numbers::pi));
+
+        glPushMatrix();
+        glTranslatef(x, y + bob, z);
+        glRotatef(spin, 0.0f, 1.0f, 0.0f);
+        glScalef(0.25f, 0.25f, 0.25f);
+
+        draw_shaded_face(
+            BlockFace::Down,
+            block_registry_.texture_index_for_face(item.block_id, BlockFace::Down, 0U, config_.fancy_graphics, false),
+            0.5f);
+        draw_shaded_face(
+            BlockFace::Up,
+            block_registry_.texture_index_for_face(item.block_id, BlockFace::Up, 0U, config_.fancy_graphics, false),
+            1.0f);
+        draw_shaded_face(
+            BlockFace::North,
+            block_registry_.texture_index_for_face(item.block_id, BlockFace::North, 0U, config_.fancy_graphics, false),
+            0.8f);
+        draw_shaded_face(
+            BlockFace::South,
+            block_registry_.texture_index_for_face(item.block_id, BlockFace::South, 0U, config_.fancy_graphics, false),
+            0.8f);
+        draw_shaded_face(
+            BlockFace::West,
+            block_registry_.texture_index_for_face(item.block_id, BlockFace::West, 0U, config_.fancy_graphics, false),
+            0.6f);
+        draw_shaded_face(
+            BlockFace::East,
+            block_registry_.texture_index_for_face(item.block_id, BlockFace::East, 0U, config_.fancy_graphics, false),
+            0.6f);
+        glPopMatrix();
+    }
+
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+bool App::is_world_overlay_screen() const {
+    return screen_state_ == ScreenState::PauseMenu || screen_state_ == ScreenState::Options ||
+           screen_state_ == ScreenState::VideoOptions;
 }
 
 void App::rebuild_ui() {
@@ -1629,6 +2345,52 @@ void App::rebuild_ui() {
         return;
     }
 
+    if (screen_state_ == ScreenState::PauseMenu) {
+        const int center_x = scaled.scaled_width / 2;
+        const int top_y = scaled.scaled_height / 4 - 16;
+        ui_buttons_.push_back(UiButton{
+            kButtonSaveQuitToTitle,
+            RECT{center_x - 100, top_y + 120, center_x + 100, top_y + 140},
+            "Save and quit to title",
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonBackToGame,
+            RECT{center_x - 100, top_y + 24, center_x + 100, top_y + 44},
+            "Back to game",
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptions,
+            RECT{center_x - 100, top_y + 96, center_x + 100, top_y + 116},
+            "Options...",
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonAchievements,
+            RECT{center_x - 100, top_y + 48, center_x - 2, top_y + 68},
+            "Achievements",
+            false,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonStats,
+            RECT{center_x + 2, top_y + 48, center_x + 100, top_y + 68},
+            "Stats",
+            false,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        return;
+    }
+
     if (screen_state_ == ScreenState::Options) {
         const int left_x = scaled.scaled_width / 2 - 155;
         const int right_x = left_x + 160;
@@ -1674,7 +2436,110 @@ void App::rebuild_ui() {
             UiButton::Kind::Button,
             0.0f});
         ui_buttons_.push_back(UiButton{
+            kButtonVideoSettings,
+            RECT{scaled.scaled_width / 2 - 100, top_y + 108, scaled.scaled_width / 2 + 100, top_y + 128},
+            "Video Settings...",
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonControls,
+            RECT{scaled.scaled_width / 2 - 100, top_y + 132, scaled.scaled_width / 2 + 100, top_y + 152},
+            "Controls...",
+            false,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
             kButtonOptionsDone,
+            RECT{scaled.scaled_width / 2 - 100, top_y + 168, scaled.scaled_width / 2 + 100, top_y + 188},
+            "Done",
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        return;
+    }
+
+    if (screen_state_ == ScreenState::VideoOptions) {
+        const int left_x = scaled.scaled_width / 2 - 155;
+        const int right_x = left_x + 160;
+        const int top_y = scaled.scaled_height / 6;
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionGraphics,
+            RECT{left_x, top_y, left_x + 150, top_y + 20},
+            graphics_label(config_.fancy_graphics),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionRenderDistance,
+            RECT{right_x, top_y, right_x + 150, top_y + 20},
+            render_distance_label(config_.render_distance),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionAmbientOcclusion,
+            RECT{left_x, top_y + 24, left_x + 150, top_y + 44},
+            ambient_occlusion_label(config_.ambient_occlusion),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionFramerateLimit,
+            RECT{right_x, top_y + 24, right_x + 150, top_y + 44},
+            framerate_limit_label(config_.framerate_limit),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionAnaglyph,
+            RECT{left_x, top_y + 48, left_x + 150, top_y + 68},
+            anaglyph_label(config_.anaglyph),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionViewBobbing,
+            RECT{right_x, top_y + 48, right_x + 150, top_y + 68},
+            view_bobbing_label(config_.view_bobbing),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionGuiScale,
+            RECT{left_x, top_y + 72, left_x + 150, top_y + 92},
+            gui_scale_label(config_.gui_scale),
+            true,
+            false,
+            UiButton::Kind::Slider,
+            gui_scale_slider_value(config_.gui_scale)});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionAdvancedOpenGL,
+            RECT{right_x, top_y + 72, right_x + 150, top_y + 92},
+            advanced_opengl_label(config_.advanced_opengl),
+            true,
+            false,
+            UiButton::Kind::Button,
+            0.0f});
+        ui_buttons_.push_back(UiButton{
+            kButtonOptionFov,
+            RECT{scaled.scaled_width / 2 - 75, top_y + 96, scaled.scaled_width / 2 + 75, top_y + 116},
+            fov_label(config_.fov_degrees),
+            true,
+            false,
+            UiButton::Kind::Slider,
+            fov_slider_value(config_.fov_degrees)});
+        ui_buttons_.push_back(UiButton{
+            kButtonVideoDone,
             RECT{scaled.scaled_width / 2 - 100, top_y + 168, scaled.scaled_width / 2 + 100, top_y + 188},
             "Done",
             true,
@@ -1730,6 +2595,13 @@ void App::update_slider_value(int button_id, int mouse_x) {
     case kButtonOptionSensitivity:
         config_.mouse_sensitivity = slider_value;
         break;
+    case kButtonOptionGuiScale:
+        config_.gui_scale = gui_scale_from_slider(slider_value);
+        slider_value = gui_scale_slider_value(config_.gui_scale);
+        break;
+    case kButtonOptionFov:
+        config_.fov_degrees = 30.0f + slider_value * 80.0f;
+        break;
     default:
         return;
     }
@@ -1737,10 +2609,28 @@ void App::update_slider_value(int button_id, int mouse_x) {
     rebuild_ui();
 }
 
+void App::open_options_menu(ScreenState return_screen) {
+    active_slider_id_ = 0;
+    options_return_screen_ = return_screen;
+    set_mouse_capture(false);
+    screen_state_ = ScreenState::Options;
+    rebuild_ui();
+}
+
 void App::close_options_menu() {
     active_slider_id_ = 0;
     save_config(config_path_, config_);
-    screen_state_ = ScreenState::MainMenu;
+    screen_state_ = options_return_screen_;
+    if (screen_state_ == ScreenState::WorldView) {
+        set_mouse_capture(true);
+    }
+    rebuild_ui();
+}
+
+void App::close_video_options_menu() {
+    active_slider_id_ = 0;
+    save_config(config_path_, config_);
+    screen_state_ = ScreenState::Options;
     rebuild_ui();
 }
 
@@ -1751,9 +2641,13 @@ void App::handle_pending_input() {
             set_mouse_capture(false);
             mouse_left_down_ = false;
             mouse_right_down_ = false;
-            screen_state_ = ScreenState::WorldSelect;
-            load_preview_world();
+            active_slider_id_ = 0;
+            screen_state_ = ScreenState::PauseMenu;
             rebuild_ui();
+        } else if (screen_state_ == ScreenState::PauseMenu) {
+            screen_state_ = ScreenState::WorldView;
+            rebuild_ui();
+            set_mouse_capture(true);
         } else if (screen_state_ == ScreenState::WorldSelect) {
             set_mouse_capture(false);
             screen_state_ = ScreenState::MainMenu;
@@ -1761,6 +2655,8 @@ void App::handle_pending_input() {
             rebuild_ui();
         } else if (screen_state_ == ScreenState::Options) {
             close_options_menu();
+        } else if (screen_state_ == ScreenState::VideoOptions) {
+            close_video_options_menu();
         }
     }
 
@@ -1791,9 +2687,7 @@ void App::handle_button(int button_id) {
         rebuild_ui();
         break;
     case kButtonOptions:
-        set_mouse_capture(false);
-        screen_state_ = ScreenState::Options;
-        rebuild_ui();
+        open_options_menu(screen_state_ == ScreenState::PauseMenu ? ScreenState::PauseMenu : ScreenState::MainMenu);
         break;
     case kButtonQuit:
         SendMessageW(window_handle_, WM_CLOSE, 0, 0);
@@ -1804,6 +2698,19 @@ void App::handle_button(int button_id) {
             rebuild_ui();
             set_mouse_capture(true);
         }
+        break;
+    case kButtonBackToGame:
+        screen_state_ = ScreenState::WorldView;
+        rebuild_ui();
+        set_mouse_capture(true);
+        break;
+    case kButtonSaveQuitToTitle:
+        set_mouse_capture(false);
+        mouse_left_down_ = false;
+        mouse_right_down_ = false;
+        screen_state_ = ScreenState::MainMenu;
+        load_preview_world();
+        rebuild_ui();
         break;
     case kButtonCreateWorld:
         create_new_world();
@@ -1827,14 +2734,61 @@ void App::handle_button(int button_id) {
         break;
     case kButtonOptionInvertMouse:
         config_.invert_mouse = !config_.invert_mouse;
+        save_config(config_path_, config_);
         rebuild_ui();
         break;
     case kButtonOptionDifficulty:
         config_.difficulty = (config_.difficulty + 1) & 3;
+        save_config(config_path_, config_);
+        rebuild_ui();
+        break;
+    case kButtonVideoSettings:
+        save_config(config_path_, config_);
+        screen_state_ = ScreenState::VideoOptions;
+        rebuild_ui();
+        break;
+    case kButtonOptionGraphics:
+        config_.fancy_graphics = !config_.fancy_graphics;
+        rebuild_world_meshes();
+        save_config(config_path_, config_);
+        rebuild_ui();
+        break;
+    case kButtonOptionRenderDistance:
+        config_.render_distance = (config_.render_distance + 1) & 3;
+        config_.render_distance_chunks = chunk_radius_for_render_distance(config_.render_distance);
+        save_config(config_path_, config_);
+        rebuild_ui();
+        break;
+    case kButtonOptionAmbientOcclusion:
+        config_.ambient_occlusion = !config_.ambient_occlusion;
+        save_config(config_path_, config_);
+        rebuild_ui();
+        break;
+    case kButtonOptionFramerateLimit:
+        config_.framerate_limit = (config_.framerate_limit + 1) % 3;
+        save_config(config_path_, config_);
+        rebuild_ui();
+        break;
+    case kButtonOptionAnaglyph:
+        config_.anaglyph = !config_.anaglyph;
+        save_config(config_path_, config_);
+        rebuild_ui();
+        break;
+    case kButtonOptionViewBobbing:
+        config_.view_bobbing = !config_.view_bobbing;
+        save_config(config_path_, config_);
+        rebuild_ui();
+        break;
+    case kButtonOptionAdvancedOpenGL:
+        config_.advanced_opengl = !config_.advanced_opengl;
+        save_config(config_path_, config_);
         rebuild_ui();
         break;
     case kButtonOptionsDone:
         close_options_menu();
+        break;
+    case kButtonVideoDone:
+        close_video_options_menu();
         break;
     default:
         break;
@@ -1878,11 +2832,16 @@ void App::update_window_title() {
 }
 
 void App::apply_frame_cap(const std::chrono::steady_clock::time_point& frame_begin) {
-    if (config_.fps_cap <= 0 || config_.vsync) {
+    if (config_.vsync) {
         return;
     }
 
-    const auto frame_budget = std::chrono::microseconds(1000000 / config_.fps_cap);
+    const int fps_cap = active_fps_cap(config_);
+    if (fps_cap <= 0) {
+        return;
+    }
+
+    const auto frame_budget = std::chrono::microseconds(1000000 / fps_cap);
     const auto frame_time = std::chrono::steady_clock::now() - frame_begin;
     if (frame_time < frame_budget) {
         std::this_thread::sleep_for(frame_budget - frame_time);
@@ -2320,7 +3279,7 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
         mouse_x_ = GET_X_LPARAM(l_param);
         mouse_y_ = GET_Y_LPARAM(l_param);
         mouse_left_down_ = true;
-        if (screen_state_ == ScreenState::Options) {
+        if (screen_state_ == ScreenState::Options || screen_state_ == ScreenState::VideoOptions) {
             const POINT scaled_mouse = scaled_mouse_position(config_, client_width_, client_height_, mouse_x_, mouse_y_);
             if (handle_slider_press(scaled_mouse)) {
                 SetCapture(hwnd);
@@ -2342,6 +3301,7 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
             const POINT scaled_mouse = scaled_mouse_position(config_, client_width_, client_height_, mouse_x_, mouse_y_);
             update_active_slider(scaled_mouse);
             active_slider_id_ = 0;
+            save_config(config_path_, config_);
             ReleaseCapture();
             return 0;
         }
@@ -2349,6 +3309,14 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
         ReleaseCapture();
         return 0;
     case WM_RBUTTONDOWN:
+        if (screen_state_ == ScreenState::WorldView && mouse_captured_) {
+            mouse_right_down_ = true;
+            if (use_wait_ticks_ <= 0) {
+                try_place_selected_block();
+                use_wait_ticks_ = 5;
+            }
+            return 0;
+        }
         mouse_right_down_ = true;
         return 0;
     case WM_RBUTTONUP:
@@ -2388,6 +3356,11 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
         case '8':
         case '9':
             player_.selected_hotbar = static_cast<int>(w_param - '1');
+            return 0;
+        case 'Q':
+            if (screen_state_ == ScreenState::WorldView && mouse_captured_ && (l_param & 0x40000000) == 0) {
+                try_drop_selected_block();
+            }
             return 0;
         default:
             break;

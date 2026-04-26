@@ -1,5 +1,6 @@
 #include "config.h"
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <optional>
@@ -10,8 +11,27 @@
 namespace aicraft {
 namespace {
 
+int chunk_radius_for_render_distance(int render_distance) {
+    static constexpr int kChunkRadii[] = {8, 6, 4, 2};
+    return kChunkRadii[std::clamp(render_distance, 0, 3)];
+}
+
+int render_distance_from_legacy_chunks(int chunk_radius) {
+    if (chunk_radius >= 8) {
+        return 0;
+    }
+    if (chunk_radius >= 6) {
+        return 1;
+    }
+    if (chunk_radius >= 4) {
+        return 2;
+    }
+    return 3;
+}
+
 std::string serialize_config(const RuntimeConfig& config) {
     std::ostringstream stream;
+    const int render_distance = std::clamp(config.render_distance, 0, 3);
     stream << "{\n"
            << "  \"window_width\": " << config.window_width << ",\n"
            << "  \"window_height\": " << config.window_height << ",\n"
@@ -23,9 +43,14 @@ std::string serialize_config(const RuntimeConfig& config) {
            << "  \"gui_scale\": " << config.gui_scale << ",\n"
            << "  \"mouse_sensitivity\": " << config.mouse_sensitivity << ",\n"
            << "  \"invert_mouse\": " << (config.invert_mouse ? "true" : "false") << ",\n"
+           << "  \"render_distance\": " << render_distance << ",\n"
+           << "  \"view_bobbing\": " << (config.view_bobbing ? "true" : "false") << ",\n"
+           << "  \"anaglyph\": " << (config.anaglyph ? "true" : "false") << ",\n"
+           << "  \"advanced_opengl\": " << (config.advanced_opengl ? "true" : "false") << ",\n"
+           << "  \"framerate_limit\": " << config.framerate_limit << ",\n"
            << "  \"difficulty\": " << config.difficulty << ",\n"
            << "  \"fov_degrees\": " << config.fov_degrees << ",\n"
-           << "  \"render_distance_chunks\": " << config.render_distance_chunks << ",\n"
+           << "  \"render_distance_chunks\": " << chunk_radius_for_render_distance(render_distance) << ",\n"
            << "  \"fancy_graphics\": " << (config.fancy_graphics ? "true" : "false") << ",\n"
            << "  \"ambient_occlusion\": " << (config.ambient_occlusion ? "true" : "false") << ",\n"
            << "  \"world_seed\": " << config.world_seed << "\n"
@@ -180,6 +205,18 @@ void clamp_config(RuntimeConfig& config) {
     if (config.mouse_sensitivity > 1.0f) {
         config.mouse_sensitivity = 1.0f;
     }
+    if (config.render_distance < 0) {
+        config.render_distance = 0;
+    }
+    if (config.render_distance > 3) {
+        config.render_distance = 3;
+    }
+    if (config.framerate_limit < 0) {
+        config.framerate_limit = 0;
+    }
+    if (config.framerate_limit > 2) {
+        config.framerate_limit = 2;
+    }
     if (config.difficulty < 0) {
         config.difficulty = 0;
     }
@@ -198,6 +235,7 @@ void clamp_config(RuntimeConfig& config) {
     if (config.render_distance_chunks > 16) {
         config.render_distance_chunks = 16;
     }
+    config.render_distance_chunks = chunk_radius_for_render_distance(config.render_distance);
 }
 
 }  // namespace
@@ -285,6 +323,19 @@ bool load_or_create_config(
     load_int("gui_scale", config.gui_scale);
     load_float("mouse_sensitivity", config.mouse_sensitivity);
     load_bool("invert_mouse", config.invert_mouse);
+    const auto render_distance_raw = extract_raw_value(json, "render_distance");
+    if (render_distance_raw.has_value()) {
+        int parsed = 0;
+        if (!parse_int(*render_distance_raw, parsed)) {
+            append_problem(problems, "render_distance");
+        } else {
+            config.render_distance = parsed;
+        }
+    }
+    load_bool("view_bobbing", config.view_bobbing);
+    load_bool("anaglyph", config.anaglyph);
+    load_bool("advanced_opengl", config.advanced_opengl);
+    load_int("framerate_limit", config.framerate_limit);
     load_int("difficulty", config.difficulty);
     load_float("fov_degrees", config.fov_degrees);
     load_int("render_distance_chunks", config.render_distance_chunks);
@@ -302,6 +353,10 @@ bool load_or_create_config(
                 config.world_seed = parsed;
             }
         }
+    }
+
+    if (!render_distance_raw.has_value()) {
+        config.render_distance = render_distance_from_legacy_chunks(config.render_distance_chunks);
     }
 
     clamp_config(config);

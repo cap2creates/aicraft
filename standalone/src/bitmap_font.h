@@ -29,7 +29,7 @@ public:
 
 private:
     int glyph_index_for_character(char character) const;
-    void draw_text_internal(std::string_view text, float x, float y, unsigned int rgba) const;
+    void draw_text_internal(std::string_view text, float x, float y, unsigned int rgba, bool shadow) const;
 
     unsigned int texture_id_ = 0;
     int texture_width_ = 0;
