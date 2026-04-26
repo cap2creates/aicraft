@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <sstream>
 #include <thread>
@@ -432,6 +433,115 @@ std::vector<AxisAlignedBox> collect_collision_boxes(
     const DemoWorld& world,
     const BlockRegistry& block_registry,
     const AxisAlignedBox& search_box);
+
+int first_uncovered_block_y(const DemoWorld& world, int world_x, int world_z) {
+    int y = 63;
+    while (y + 1 < kChunkHeight && world.get_block_id(world_x, y + 1, world_z) != 0U) {
+        ++y;
+    }
+    return y;
+}
+
+bool player_spawn_fits(
+    const DemoWorld& world,
+    const BlockRegistry& block_registry,
+    int world_x,
+    int ground_y,
+    int world_z) {
+    const double spawn_x = static_cast<double>(world_x) + 0.5;
+    const double spawn_y = static_cast<double>(ground_y + 1);
+    const double spawn_z = static_cast<double>(world_z) + 0.5;
+
+    if (spawn_y < 1.0 || spawn_y + 1.8 >= static_cast<double>(kChunkHeight)) {
+        return false;
+    }
+    if (world.get_block_id(world_x, ground_y + 1, world_z) != 0U || world.get_block_id(world_x, ground_y + 2, world_z) != 0U) {
+        return false;
+    }
+
+    App::PlayerState candidate;
+    candidate.x = spawn_x;
+    candidate.y = spawn_y;
+    candidate.z = spawn_z;
+    const AxisAlignedBox box = player_box(candidate);
+    const auto collision_boxes = collect_collision_boxes(world, block_registry, box);
+    for (const AxisAlignedBox& collision_box : collision_boxes) {
+        if (boxes_intersect(box, collision_box)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool find_spawn_column(
+    const DemoWorld& world,
+    const BlockRegistry& block_registry,
+    std::uint8_t preferred_block_id,
+    int& out_x,
+    int& out_y,
+    int& out_z) {
+    if (world.chunks().empty()) {
+        return false;
+    }
+
+    int min_world_x = std::numeric_limits<int>::max();
+    int max_world_x = std::numeric_limits<int>::min();
+    int min_world_z = std::numeric_limits<int>::max();
+    int max_world_z = std::numeric_limits<int>::min();
+    for (const Chunk& chunk : world.chunks()) {
+        min_world_x = std::min(min_world_x, chunk.x_position * kChunkWidth);
+        max_world_x = std::max(max_world_x, chunk.x_position * kChunkWidth + (kChunkWidth - 1));
+        min_world_z = std::min(min_world_z, chunk.z_position * kChunkDepth);
+        max_world_z = std::max(max_world_z, chunk.z_position * kChunkDepth + (kChunkDepth - 1));
+    }
+
+    const auto try_column = [&](int world_x, int world_z) -> bool {
+        if (world_x < min_world_x || world_x > max_world_x || world_z < min_world_z || world_z > max_world_z) {
+            return false;
+        }
+
+        const int ground_y = first_uncovered_block_y(world, world_x, world_z);
+        if (ground_y < 1 || ground_y >= kChunkHeight - 2) {
+            return false;
+        }
+
+        const std::uint8_t ground_block_id = world.get_block_id(world_x, ground_y, world_z);
+        const BlockDefinition& ground_block = block_registry.block_by_id(ground_block_id);
+        if (preferred_block_id != 0U) {
+            if (ground_block_id != preferred_block_id) {
+                return false;
+            }
+        } else {
+            if (!ground_block.collidable || !ground_block.solid || ground_block.material == MaterialKind::Leaves ||
+                ground_block.material == MaterialKind::Water) {
+                return false;
+            }
+        }
+
+        if (!player_spawn_fits(world, block_registry, world_x, ground_y, world_z)) {
+            return false;
+        }
+
+        out_x = world_x;
+        out_y = ground_y;
+        out_z = world_z;
+        return true;
+    };
+
+    const int max_radius = std::max(
+        std::max(std::abs(min_world_x), std::abs(max_world_x)),
+        std::max(std::abs(min_world_z), std::abs(max_world_z)));
+    for (int radius = 0; radius <= max_radius; ++radius) {
+        for (int offset = -radius; offset <= radius; ++offset) {
+            if (try_column(offset, -radius) || try_column(offset, radius) || try_column(-radius, offset) ||
+                try_column(radius, offset)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
 
 void move_dropped_item(
     App::DroppedItem& item,
@@ -1486,22 +1596,20 @@ void App::initialize_player_spawn() {
         return;
     }
 
-    constexpr int kSpawnX = 0;
-    constexpr int kSpawnZ = 0;
-    double spawn_y = static_cast<double>(std::max(1, world_->surface_height(kSpawnX, kSpawnZ) + 1));
-    for (int attempt = 0; attempt < 32; ++attempt) {
-        const int feet_y = static_cast<int>(std::floor(spawn_y));
-        const std::uint8_t feet_block = world_->get_block_id(kSpawnX, feet_y, kSpawnZ);
-        const std::uint8_t head_block = world_->get_block_id(kSpawnX, feet_y + 1, kSpawnZ);
-        if (feet_block == 0U && head_block == 0U) {
-            break;
-        }
-        spawn_y += 1.0;
+    int spawn_x = 0;
+    int spawn_ground_y = 0;
+    int spawn_z = 0;
+    if (!find_spawn_column(*world_, block_registry_, 12U, spawn_x, spawn_ground_y, spawn_z) &&
+        !find_spawn_column(*world_, block_registry_, 0U, spawn_x, spawn_ground_y, spawn_z)) {
+        spawn_x = 0;
+        spawn_z = 0;
+        spawn_ground_y = std::max(1, first_uncovered_block_y(*world_, spawn_x, spawn_z));
     }
+    const double spawn_y = static_cast<double>(spawn_ground_y + 1);
 
-    player_.x = static_cast<double>(kSpawnX) + 0.5;
+    player_.x = static_cast<double>(spawn_x) + 0.5;
     player_.y = spawn_y;
-    player_.z = static_cast<double>(kSpawnZ) + 0.5;
+    player_.z = static_cast<double>(spawn_z) + 0.5;
     player_.previous_x = player_.x;
     player_.previous_y = player_.y;
     player_.previous_z = player_.z;
@@ -1518,7 +1626,7 @@ void App::initialize_player_spawn() {
     player_.prev_camera_yaw = 0.0f;
     player_.camera_pitch = 0.0f;
     player_.prev_camera_pitch = 0.0f;
-    player_.on_ground = false;
+    player_.on_ground = true;
     player_.collided_horizontally = false;
     player_.active = true;
     mining_active_ = false;
@@ -1661,6 +1769,7 @@ void App::render_world(float partial_ticks) {
     last_rendered_translucent_quads_ = 0;
 
     glBindTexture(GL_TEXTURE_2D, terrain_texture_.id);
+    glPolygonMode(GL_FRONT_AND_BACK, wireframe_enabled_ ? GL_LINE : GL_FILL);
     glEnable(GL_ALPHA_TEST);
     glAlphaFunc(GL_GREATER, 0.1f);
     glEnable(GL_CULL_FACE);
@@ -1737,6 +1846,7 @@ void App::render_world(float partial_ticks) {
         glDisableClientState(GL_TEXTURE_COORD_ARRAY);
         glDisableClientState(GL_VERTEX_ARRAY);
     }
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     glDepthMask(GL_TRUE);
     glDisable(GL_CULL_FACE);
 }
@@ -3360,6 +3470,11 @@ LRESULT App::window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param
         case 'Q':
             if (screen_state_ == ScreenState::WorldView && mouse_captured_ && (l_param & 0x40000000) == 0) {
                 try_drop_selected_block();
+            }
+            return 0;
+        case VK_F4:
+            if ((l_param & 0x40000000) == 0) {
+                wireframe_enabled_ = !wireframe_enabled_;
             }
             return 0;
         default:

@@ -829,10 +829,11 @@ bool hides_face_between(
     }
 
     if (neighbor_block == current_block) {
-        if (current_block == 18U && fancy_graphics) {
-            return false;
-        }
         return true;
+    }
+
+    if (neighbor_block == 18U) {
+        return !fancy_graphics;
     }
 
     return block_registry.is_opaque_cube(neighbor_block);

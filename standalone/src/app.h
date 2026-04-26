@@ -261,6 +261,7 @@ private:
     std::mt19937 random_engine_{std::random_device{}()};
 
     bool use_vertex_buffers_ = false;
+    bool wireframe_enabled_ = false;
     float current_fps_ = 0.0f;
     int frames_since_fps_update_ = 0;
     std::chrono::steady_clock::time_point fps_update_started_;
