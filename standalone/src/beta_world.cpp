@@ -863,13 +863,14 @@ void append_face(
     float tint_blue) {
     constexpr float kAtlasPixels = 256.0f;
     constexpr float kTilePixels = 16.0f;
+    constexpr float kTileMaxPixel = 15.99f;
 
     const float pixel_x = static_cast<float>(texture_index % 16) * kTilePixels;
     const float pixel_y = static_cast<float>(texture_index / 16) * kTilePixels;
-    const float u0 = (pixel_x + 0.5f) / kAtlasPixels;
-    const float u1 = (pixel_x + kTilePixels - 0.5f) / kAtlasPixels;
-    const float v0 = 1.0f - (pixel_y + 0.5f) / kAtlasPixels;
-    const float v1 = 1.0f - (pixel_y + kTilePixels - 0.5f) / kAtlasPixels;
+    const float u0 = pixel_x / kAtlasPixels;
+    const float u1 = (pixel_x + kTileMaxPixel) / kAtlasPixels;
+    const float v0 = 1.0f - pixel_y / kAtlasPixels;
+    const float v1 = 1.0f - (pixel_y + kTileMaxPixel) / kAtlasPixels;
     const float x0 = static_cast<float>(world_x);
     const float x1 = static_cast<float>(world_x + 1);
     const float y0 = static_cast<float>(y);

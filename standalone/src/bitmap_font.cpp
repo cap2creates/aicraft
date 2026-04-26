@@ -161,10 +161,15 @@ bool BitmapFont::valid() const {
 int BitmapFont::string_width(std::string_view text) const {
     int width = 0;
     int current_line_width = 0;
-    for (char character : text) {
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        const char character = text[index];
         if (character == '\n') {
             width = std::max(width, current_line_width);
             current_line_width = 0;
+            continue;
+        }
+        if (static_cast<unsigned char>(character) == 167U && index + 1 < text.size()) {
+            ++index;
             continue;
         }
         const int glyph_index = glyph_index_for_character(character);
@@ -190,12 +195,7 @@ void BitmapFont::draw_text_with_shadow(std::string_view text, float x, float y, 
 }
 
 int BitmapFont::glyph_index_for_character(char character) const {
-    const unsigned char code = static_cast<unsigned char>(character);
-    if (code >= 32U && code < 127U) {
-        return static_cast<int>(code);
-    }
-
-    const std::size_t found = allowed_characters_.find(static_cast<char>(code));
+    const std::size_t found = allowed_characters_.find(static_cast<char>(static_cast<unsigned char>(character)));
     if (found != std::string::npos) {
         return static_cast<int>(found) + 32;
     }
@@ -214,10 +214,15 @@ void BitmapFont::draw_text_internal(std::string_view text, float x, float y, uns
     float cursor_x = x;
     float cursor_y = y;
     glBegin(GL_QUADS);
-    for (char character : text) {
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        const char character = text[index];
         if (character == '\n') {
             cursor_x = x;
             cursor_y += static_cast<float>(line_height());
+            continue;
+        }
+        if (static_cast<unsigned char>(character) == 167U && index + 1 < text.size()) {
+            ++index;
             continue;
         }
 

@@ -1219,6 +1219,8 @@ void App::render_world(float partial_ticks) {
     last_rendered_translucent_quads_ = 0;
 
     glBindTexture(GL_TEXTURE_2D, terrain_texture_.id);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.1f);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glDisable(GL_BLEND);
@@ -1291,7 +1293,7 @@ void App::render_ui() {
     set_ortho_projection(scaled.scaled_width, scaled.scaled_height);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
+    glDisable(GL_BLEND);
     glEnable(GL_ALPHA_TEST);
 
     switch (screen_state_) {
@@ -1438,6 +1440,8 @@ void App::render_world_view_hud() {
         1.0f,
         1.0f,
         1.0f);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR);
     draw_textured_subrect(
         icons_texture_,
         static_cast<float>(center_x - 7),
@@ -1452,6 +1456,8 @@ void App::render_world_view_hud() {
         1.0f,
         1.0f,
         1.0f);
+    glDisable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     for (int heart_index = 0; heart_index < 10; ++heart_index) {
         const float heart_x = static_cast<float>(center_x - 91 + heart_index * 8);
